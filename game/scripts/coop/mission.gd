@@ -21,11 +21,21 @@ const INFECTED := [
 	# 0.68: the hospital's staff and patients (build_zombies.py `lab_*`).
 	"lab_surgeon_m", "lab_surgeon_f", "lab_scientist_m", "lab_scientist_f", "lab_hazmat", "lab_cleanroom", "lab_paramedic",
 	"lab_guard", "lab_patient_f", "lab_burned", "lab_head_nurse", "lab_morgue",
+	# 0.73: the Rip Room's runners (build_zombies.py `rip_*`): fast, light blows.
+	"rip_bellhop", "rip_housekeeper", "rip_lifeguard", "rip_clerk", "rip_sleeper",
+	# 0.74: the Berserker (scripts/coop/berserker.gd): BERSERKER.
+	"rip_berserker",
 ]
 const STUDENT_FIRST := 57
 const TEACHER_FIRST := 67
 const JANITOR_FIRST := 73
 const LAB_FIRST := 75
+const RUNNER_FIRST := 87
+const BERSERKER := 92
+const BERSERK_SCRIPT := preload("res://scripts/coop/berserker.gd")
+## 0.75: where the infected come from (never seen coming into being, never close by): scripts/coop/spawn_director.gd.
+const SPAWN_DIRECTOR := preload("res://scripts/coop/spawn_director.gd")
+const GRAB_BOUNDS := preload("res://scripts/coop/grab_bounds.gd")
 ## 0.51: the town's infected that came to the school: parents who came for their children, the drivers, the vendors
 ## at the gate, a guard (indices into INFECTED).
 const PARENTS := [4, 5, 13, 14, 16, 24, 26, 33, 37, 41, 47, 48]
@@ -45,16 +55,19 @@ const OBJECTIVES := ["Dodong is waiting outside the courtyard gate. Speak to him
 	"Across the school field to the rear gate. Bring the students.",
 	"Outer Street.",
 	"Down the river road to the bridge, everyone.",
-	"Across the bridge", "Get to the hospital's roof.", "The flare is up over the hospital.", "Mission failed"]
+	"Across the bridge", "Get to the hospital's roof.", "The Rip Room.", "The Rip Room, floor 5 of 7", "Mission failed"]
 ## 0.63: after Heavy-arm, Outer Street (scripts/coop/outer_street.gd: its objectives run from mission flags):
 ## stage 16 explore & restore Breaker A + Breaker B -> stage 17 Evac Gate opens & convergence assault ->
 ## stage 18 WON (past z > 748.0), stage 19 FAILED. Anything that stops when the mission is over checks `stage>=OVER`.
 ## 0.68: past the bridge, its board, then the hospital (scripts/coop/hospital.gd: stage 18, its objectives from flags):
 ## stage 19 WON (the flare on the roof), 20 FAILED.
 const HOSPITAL := 18
-const OVER := 19
-const WON := 19
-const FAILED := 20
+## 0.73: past Doctor Louie's door on the hospital's roof, its board, then the Rip Room (scripts/coop/riproom.gd: stage
+## 19); its fifth floor's top door ends the run for now (stage 20 WON, 21 FAILED).
+const RIPROOM := 19
+const OVER := 20
+const WON := 20
+const FAILED := 21
 const SCHOOL := preload("res://scripts/coop/school.gd")
 const ESCAPE := preload("res://scripts/coop/escape.gd")
 const OUTER_STREET := preload("res://scripts/coop/outer_street.gd")
@@ -62,17 +75,19 @@ const OUTER_STREET := preload("res://scripts/coop/outer_street.gd")
 const HOSPITAL_SCRIPT := preload("res://scripts/coop/hospital.gd")
 const LUCKY_BODY := preload("res://scripts/coop/lucky_body.gd")
 const LUCKY_KIND := 901
+const RIP_SCRIPT := preload("res://scripts/coop/riproom.gd")
+const RIP_ECHO := preload("res://scripts/coop/rip_echo.gd")
 ## 0.53: Heavy-arm, at the rear gate (scripts/coop/heavyarm.gd runs the fight; this is his body).
 const HEAVY_BODY := preload("res://scripts/coop/heavyarm_body.gd")
 const HEAVY_KIND := 900
 ## 0.55: the Nichols property, for the debug teleports (`places`).
 const NICHOLS := preload("res://scripts/nichols_property.gd")
-const END_TITLE := "The flare is up over the hospital"
+const END_TITLE := "The Rip Room, floor 5 of 7"
 ## 0.50: the school's story, shown to everyone as the squad nears its back gate (session.gd draws it; the host turns
 ## the pages, E skips one).
 const STORY_TITLE := "PROF. IVAN LAWRENCE COLLEGE OF SCIENCE AND TECHNOLOGY"
 const STORY := [
-	"Prof. Ivan Lawrence opened this school in 2009 in two rented rooms above a hardware store. Science and technology for the young people of the barangays, he said, and no student turned away for a tuition he could cover himself. By 2026 it was five storeys and four thousand students, senior high and college.",
+	"Prof. Ivan Lawrence opened this school in 2009 in two rented rooms above a hardware store. Science and technology for the young people of every district, he said, and no student turned away for a tuition he could cover himself. By 2026 it was five storeys and four thousand students, senior high and college.",
 	"Aljay knew him from the beginning. Ivan used to call him past midnight about a leaking roof or a scholarship fund that had run dry, and Aljay always picked up. The little star on the school's crest is the one the two of them argued about for a week.",
 	"Three days ago, at lunch, a first-year collapsed in the cafeteria: burning with fever, coughing blood. The clinic called for an ambulance. None came. By the time the bell rang for the afternoon classes the boy was on his feet again, and the nurse who had been holding him down was not.",
 	"Ivan ordered the gates locked to keep the street out and the students in, for their own safety. For one hour it was the right call. But the sickness was already inside with them, and the gates he had locked held four thousand people in a building made of corridors.",
@@ -126,8 +141,10 @@ const GRENADE_SPOTS := [Vector3(5.9, 0, 67.65), Vector3(.55, 0, 59.2), Vector3(-
 ## 0.46: the backstreets (street-local), kept when the run leaves the mart behind; everything wholly outside goes.
 const KEEP_LO := Vector3(-16, -30, 70)
 ## (0.53: to z 625, the whole college: its field ends at 600, the street beyond the rear gate at 616. At 560 the far
-## half of the field was put away when the squad left the mart behind.)
-const KEEP_HI := Vector3(240, 60, 860)
+## half of the field was put away when the squad left the mart behind. 0.70: on to z 1260, the whole of Outer Street
+## to the long bridge's far bank: these unloads run long before it is built, but what they keep is also where the
+## debug teleports stay open (`kept`), and the bridge's far end read as put away.)
+const KEEP_HI := Vector3(240, 60, 1260)
 ## 0.41: the dead already in the street when the team arrives (every peer's own, never synced): where they lie, who.
 const VICTIMS := [[Vector3(1.0,0,12.2),1,.4],[Vector3(-3.0,0,26.7),4,2.1],[Vector3(.5,0,49.9),2,3.0],[Vector3(-5.2,0,71.9),0,1.2]]
 ## 0.41: where the unaware stand about on Store Road (a few of these each run).
@@ -242,6 +259,18 @@ var escape
 var outer_street = null
 ## 0.68: the hospital (every peer; built at the long bridge's chapter board).
 var hospital = null
+## 0.73: the Rip Room (every peer; built at the board by Doctor Louie's door).
+var riproom = null
+## 0.74: the Berserkers' brain (host) and their walls (every peer): scripts/coop/berserker.gd.
+var berserk = null
+## 0.75 (host): every infected made goes through it (`spawn`): held until nobody sees its spot, or moved to a hidden one.
+var director = null
+var _exact_spawn := false
+var _echo_on := false
+var _hosp_left := false
+## 0.71 (debug): after a map jump into a place the run had put away the world was built again with nothing put away
+## behind the run, so every place stays open for teleports for as long as this game lasts. Play never sets it.
+var keep_all := false
 
 ## 0.66 (owner: "move Dodong Sikma outside the gate of the player's house at the beginning so he will lead you to his
 ## house from there"): he waits just outside the courtyard gate and walks the squad there: up the lane, west along
@@ -260,6 +289,9 @@ var warren_at := 0
 
 func setup(owner_session) -> void:
 	session = owner_session
+	director = SPAWN_DIRECTOR.new(self)
+	# 0.79: where a hang from an edge never takes the body (scripts/coop/grab_bounds.gd).
+	InteriorSurfaces.no_grab = GRAB_BOUNDS.world(Street.ORIGIN)
 	street = Street.new()
 	street.seed_value = int(session.run_seed)
 	rng.seed = int(session.run_seed)*7919+11
@@ -318,9 +350,23 @@ func setup(owner_session) -> void:
 			tip.rotation.y = -side*.69
 	_victims()
 	_put_ahead_away()
+	# 0.81: Store Road and the mart, and the backstreets ahead, on the world ring (scripts/stream_world.gd), on every
+	# peer: indexed a slice a frame from now on.
+	_stream_add("street",[street],[street.backstreets])
+	if street.backstreets!=null: _stream_add("backstreets",[street.backstreets])
 	# 0.66: Store Road and the mart, read into the nav's map in the background during chapter one.
 	if multiplayer.is_server():
 		map_ahead(-13.0, 13.0, -1.0, 84.0, 0.0)
+
+## 0.81: the world ring (main's `stream`, scripts/stream_world.gd): a district joins as it stands, and leaves at the
+## seal that puts it away (what is out stays out: it is hidden for good).
+func _stream_add(label: String, roots: Array, skip: Array = [], now := false) -> void:
+	var w = session.main.get("stream") if session!=null and session.main!=null else null
+	if w!=null and is_instance_valid(w): w.add(label,roots,skip,now)
+func _stream_drop(label: String) -> void:
+	if keep_all: return
+	var w = session.main.get("stream") if session!=null and session.main!=null else null
+	if w!=null and is_instance_valid(w): w.drop(label)
 
 ## The street's dead, lying where they fell (local bodies on every peer: rounds still move and tear them).
 func _victims() -> void:
@@ -401,6 +447,10 @@ func candidate(id: int) -> String:
 	if stage==HOSPITAL and hospital!=null:
 		var ha: String = hospital.candidate(at,flags,hospital.talking() and not bot)
 		if ha!="" and not bot: return ha
+	# 0.73: the Rip Room's key and its hallway of doors.
+	if stage==RIPROOM and riproom!=null and not bot:
+		var ra: String = riproom.candidate(at,flags)
+		if ra!="": return ra
 	if stage in [16, 17] and not bot and outer_street!=null:
 		var oa: String = outer_street.candidate(at,flags)
 		if oa!="": return oa
@@ -408,7 +458,7 @@ func candidate(id: int) -> String:
 		if not flags.get("backdoor",false) and not flags.get("backdoor_open",false) and at.distance_to(Street.ORIGIN+Street.BACK_DOOR)<2.3: return "backdoor"
 		if not flags.get("alley",false) and at.distance_to(Street.ORIGIN+Street.ALLEY_GATE)<2.8: return "alley"
 	for k: int in drops:
-		if bot and str(drops[k][1]).begins_with("weapon:"): continue
+		if bot and (str(drops[k][1]).begins_with("weapon:") or str(drops[k][1]).begins_with("gear:") or str(drops[k][1]).begins_with("attach:")): continue
 		if at.distance_to(drops[k][0])<1.9: return "drop%d"%k
 	if not bot:
 		for i in GRENADE_SPOTS.size():
@@ -452,6 +502,12 @@ func prompt_for(action: String) -> String:
 			var rounds := int(ammo[0])+(1 if bool(ammo[1]) else 0)+int(ammo[2])
 			return "E  •  Take %s (%d rounds)"%[InteriorArsenal.display_name(kind.trim_prefix("weapon:")),rounds]
 		if kind.begins_with("healthkit"): return "E  •  Take "+str(InteriorArsenal.KIT_NAMES[drop_size(kind)]).to_lower()
+		# 0.78: gear and attachments for the inventory.
+		if kind.begins_with("gear:") or kind.begins_with("attach:"):
+			var item := InteriorItems.from_drop(kind)
+			if item.is_empty(): return ""
+			if InteriorItems.is_gear(item) and int(item.r)>0: return "E  •  Take %s (%s)"%[InteriorItems.name_of(item),InteriorItems.RARITY_NAMES[int(item.r)]]
+			return "E  •  Take "+InteriorItems.name_of(item)
 		return "E  •  Take ammo (%s box)"%drop_size(kind)
 	for pair in [["door","Open / close door"],["table","Hold E  •  drag table"],["rifle","Take rifle"],["shotgun","Take shotgun"]]:
 		if action.begins_with(pair[0]): return ("" if pair[0]=="table" else "E  •  ")+pair[1]
@@ -459,12 +515,18 @@ func prompt_for(action: String) -> String:
 		"jonna":"E  •  Speak to Jonna","listen":"E  •  Go on","backdoor":"E  •  Open the back door","alley":"E  •  Unlock the service gate",
 		"unchain":"E  •  Unlock the chain (Ma'am Teves's key)","mechdoor":"E  •  Force the door","heavykey":"E  •  Take the rear gate's key",
 		"reargate":"E  •  Unlock the rear gate","gatelocked":"Chained and padlocked. The key is on the guard's lanyard.","talk":"E  •  Speak to Dodong","keys":"E  •  Take Gate Keys","gate":"E  •  Unlock gate","ammo":"E  •  Refill ammo",
-		"letgo":"Let go of E  •  leave the table"}.get(action,OUTER_STREET.PROMPTS.get(action,"" if hospital==null else hospital.prompt(action)))
+		"letgo":"Let go of E  •  leave the table"}.get(action,OUTER_STREET.PROMPTS.get(action,_chapter_prompt(action)))
+
+## 0.73: what the hospital's and the Rip Room's E prompts say.
+func _chapter_prompt(action: String) -> String:
+	if action.begins_with("rip_") and riproom!=null: return riproom.prompt(action)
+	return "" if hospital==null else hospital.prompt(action)
 
 const WEAPON_NAMES := {"pistol":"Glock","rifle":"rifle","shotgun":"shotgun","sniper":"sniper rifle"}
 
 ## 0.53: the HUD's objective line: the stage's, unless the fight at the rear gate says otherwise.
 func objective() -> String:
+	if stage==RIPROOM and riproom!=null: return riproom.objective(flags)
 	if stage==HOSPITAL and hospital!=null: return hospital.objective(flags)
 	if stage in [16, 17] and outer_street!=null: return outer_street.objective(flags,stage)
 	if stage==15 and escape!=null and escape.fight!=null:
@@ -518,6 +580,8 @@ func interact(id: int, action: String) -> void:
 		outer_street.power_on(self)
 	elif action.begins_with("hosp_") and hospital!=null:
 		hospital.interact(self,id,action)
+	elif action.begins_with("rip_") and riproom!=null:
+		riproom.interact(self,id,action)
 	elif action=="story":
 		story_wait = minf(story_wait,.05)
 	elif action=="guard":
@@ -566,6 +630,13 @@ func interact(id: int, action: String) -> void:
 		elif kind.begins_with("weapon:"):
 			if session.is_bot(id): return
 			session.give_weapon(id,kind.trim_prefix("weapon:"),drops[k][2] if (drops[k] as Array).size()>2 else [0,false,0])
+		elif kind.begins_with("gear:") or kind.begins_with("attach:"):
+			# 0.78: into their bag (the inventory, 32 places): a full bag leaves it lying there.
+			if session.is_bot(id): return
+			if bool(p.get("bag_full",false)):
+				session.personal(id,"Your bag is full (%d)." % InteriorItems.BAG_SIZE)
+				return
+			session.give_item(id,kind)
 		else: session.reward(id,"ammo:"+drop_size(kind))
 		session.picked(id,kind)
 		drops.erase(k)
@@ -771,11 +842,41 @@ func heal_tick(delta: float) -> void:
 			session.personal(by,"%s +%d HP  •  %d healthkit%s left"%[session.display_name(target),gained,int(p.kits),"" if int(p.kits)==1 else "s"])
 			session.personal(target,"%s patched you up  •  +%d HP"%[session.display_name(by),gained])
 
+## 0.84 (owner: "make Dodong Sikma run and the players should follow him"): he runs his way home (crouched under the
+## fallen roof), the squad behind him. He holds up, turned back to them, once the nearest player is DODONG_WAIT_AT
+## behind, and runs on when they are back within DODONG_GO_AT (two marks: one would have him stop-start every step).
+const DODONG_RUN := 4.2
+const DODONG_CROUCH := 1.55
+const DODONG_WAIT_AT := 12.0
+const DODONG_GO_AT := 7.0
+var _dodong_waits := false
+
+## The nearest player on their feet (a human first: they are the ones he leads; the squad AI only when no human is up).
+func _dodong_friend() -> int:
+	var best := INF
+	var found := 0
+	for human in [true,false]:
+		for id: int in session.team:
+			var p: Dictionary = session.team[id]
+			if p.hp<=0 or session.is_bot(id)==human: continue
+			var d: float = guide.position.distance_squared_to(p.pos)
+			if d<best:
+				best = d
+				found = id
+		if found: return found
+	return found
+
 func escort(delta: float) -> void:
 	if stage!=1: return
-	var friend := nearest(guide.position)
-	if not friend or guide.position.distance_to(session.team[friend].pos)>7.5:
+	var friend := _dodong_friend()
+	var gap: float = guide.position.distance_to(session.team[friend].pos) if friend else INF
+	if gap>DODONG_WAIT_AT: _dodong_waits = true
+	elif gap<DODONG_GO_AT: _dodong_waits = false
+	if not friend or _dodong_waits:
 		guide.pose("idle_hurt")
+		if friend:
+			var back: Vector3 = session.team[friend].pos-guide.position
+			if Vector2(back.x,back.z).length()>.3: guide.rotation.y = lerp_angle(guide.rotation.y,atan2(-back.x,-back.z),1.0-exp(-5.0*delta))
 		return
 	var dest := route[waypoint]
 	var dir: Vector3 = dest-guide.position
@@ -784,19 +885,20 @@ func escort(delta: float) -> void:
 		if waypoint==route.size(): _dodong_home()
 		elif waypoint==warren_at+5: say("Dodong Sikma\nThe roof fell in. Hold C and follow me under. The plank bridge is just ahead.")
 		return
-	# Open the narrow leaves before the guide reaches their threshold.
+	# Open the narrow leaves before the guide reaches their threshold. (0.84: further ahead now that he runs at them.)
 	for d in get_tree().get_nodes_in_group("warren_doors"):
-		if d.global_position.distance_to(guide.position)<2.15 and not d.is_open(): session.switch_door.rpc(str(session.main.get_path_to(d)),true)
-	guide.position = guide.position.move_toward(dest,delta*1.55)
+		if d.global_position.distance_to(guide.position)<3.6 and not d.is_open(): session.switch_door.rpc(str(session.main.get_path_to(d)),true)
+	# 0.43: under the fallen roof he crouches and walks bent double (the crouch_walk clip); he used to be squashed
+	# to 61 % of his height.
+	var low: bool = guide.position.z<.9 and guide.position.z>-3.4 and waypoint>=warren_at and waypoint<warren_at+8
+	guide.position = guide.position.move_toward(dest,delta*(DODONG_CROUCH if low else DODONG_RUN))
 	# 0.66: outdoors (the town, the banks) his feet keep to the ground between the points.
 	if waypoint<warren_at:
 		var g := ground(guide.position)
 		if g.is_finite() and absf(g.y-.03-guide.position.y)<.6: guide.position.y = g.y-.03
-	guide.rotation.y = atan2(-dir.x,-dir.z)
-	# 0.43: under the fallen roof he crouches and walks bent double (the crouch_walk clip); he used to be squashed
-	# to 61 % of his height.
-	var low: bool = guide.position.z<.9 and guide.position.z>-3.4 and waypoint>=warren_at and waypoint<warren_at+8
-	guide.pose("crouch_walk" if low else "walk_hurt")
+	# (0.84: turned into each new leg over a moment, not snapped round at the corner at a run.)
+	guide.rotation.y = lerp_angle(guide.rotation.y,atan2(-dir.x,-dir.z),1.0-exp(-12.0*delta))
+	guide.pose("crouch_walk" if low else "run")
 	guide.scale.y = 1.0
 
 func ground(at: Vector3) -> Vector3:
@@ -806,7 +908,8 @@ func ground(at: Vector3) -> Vector3:
 
 func _next_variant() -> int:
 	if _variant_bag.is_empty():
-		for i in INFECTED.size():
+		# (0.74: the Rip Room's own (its runners, the Berserker) only where it puts them.)
+		for i in RUNNER_FIRST:
 			_variant_bag.append(i)
 		for i in range(_variant_bag.size() - 1, 0, -1):
 			var j := rng.randi_range(0, i)
@@ -825,13 +928,56 @@ func spawn(at: Vector3, sleeping := false, student := false, kind := -1):
 	z.asleep = sleeping
 	# 0.50: the students are young and they do not tire: faster than the town's infected. 0.51: the teachers a little
 	# slower, the maintenance men slow and heavy (they take more), the parents anything.
-	if kind>=STUDENT_FIRST and kind<TEACHER_FIRST: z.speed = rng.randf_range(2.6,3.7)
+	# 0.73: the Rip Room's runners run as fast as anyone of the squad, and go down a little sooner.
+	# 0.74: the Berserker on all fours, faster still; the usual health.
+	if kind==BERSERKER:
+		z.speed = BERSERK_SCRIPT.SPEED
+		z.nerve = 1.0
+	elif kind>=RUNNER_FIRST:
+		z.speed = rng.randf_range(4.3,4.9)
+		z.hp *= .85
+	elif kind>=STUDENT_FIRST and kind<TEACHER_FIRST: z.speed = rng.randf_range(2.6,3.7)
 	elif kind>=TEACHER_FIRST and kind<JANITOR_FIRST: z.speed = rng.randf_range(2.2,3.1)
 	elif kind>=LAB_FIRST: z.speed = rng.randf_range(2.2,3.4)
 	elif kind>=JANITOR_FIRST:
 		z.speed = rng.randf_range(1.9,2.6)
 		z.hp *= 1.45
 	elif student: z.speed = rng.randf_range(2.0,3.3)
+	# 0.75: nobody sees it come into being, and it does not come into being close by: held until it can come out
+	# unseen, or moved to a hidden spawn point (scripts/coop/spawn_director.gd). Still returned: the caller dresses it.
+	if _exact_spawn: z.set_meta("exact",true)
+	elif director!=null: director.admit(z,not sleeping)
+	return z
+
+## 0.75: one placed to wait somewhere on purpose (behind a curtain, in a drawer, flat on a wall, over a rail, in a
+## bag): made exactly there, but only at a moment nobody sees that spot and nobody stands right on it; until then the
+## director keeps the request (no figure yet), and makes it the moment it can. `dress` gets the figure when it is made
+## (its idle mode, its wall, whether it is already awake by then).
+## `clear_r`: nobody within this many metres (-1: the director's LURK_NEAR; 0 behind a shut door: it bursts out of
+## it, however close anyone stands on the other side). Returns the figure when it was made at once.
+func spawn_lurker(at: Vector3, kind: int, sleeping: bool, dress := Callable(), clear_r := -1.0, student := false):
+	if not at.is_finite(): return null
+	if director==null or director.lurk_clear(at,clear_r): return make_lurker(at,kind,sleeping,dress,student)
+	director.lurk(at,kind,sleeping,dress,clear_r,student)
+	return null
+
+func make_lurker(at: Vector3, kind: int, sleeping: bool, dress: Callable, student := false):
+	var was := _exact_spawn
+	_exact_spawn = true
+	var z = spawn(at,sleeping,student,kind)
+	_exact_spawn = was
+	if z==null: return null
+	z.remove_meta("exact")
+	z.set_meta("spawn_looked",true)
+	if dress.is_valid(): dress.call(z)
+	return z
+
+## 0.75: an infected made exactly where asked, seen or not (tests, and the debug look at a Berserker).
+func spawn_exact(at: Vector3, sleeping := false, student := false, kind := -1):
+	var was := _exact_spawn
+	_exact_spawn = true
+	var z = spawn(at,sleeping,student,kind)
+	_exact_spawn = was
 	return z
 
 ## 0.66 (host): bulk spawns (a school floor's sleepers, a class standing in its room, the backstreets' sleepers,
@@ -904,7 +1050,8 @@ func premap_outer() -> void:
 	_outer_board_left = _ahead_spans.size()
 	for sp: Array in [[-8.0, 22.0, 661.0, 706.0, 5.0], [17.0, 67.0, 683.0, 692.0, 5.6], [19.0, 57.0, 670.0, 712.0, -5.2],
 			[24.0, 37.0, 687.0, 752.0, -10.2], [30.0, 37.0, 733.0, 796.0, -11.3], [-14.0, 106.0, 733.0, 812.0, 0.0],
-			[39.0, 80.0, 734.0, 786.0, 4.15], [88.0, 100.0, 812.0, 1086.0, 2.0]]:
+			[39.0, 80.0, 734.0, 786.0, 4.15], [88.0, 100.0, 812.0, 1086.0, 2.0],
+			[88.0, 100.0, 1086.0, 1101.0, 1.0], [12.0, 176.0, 1100.5, 1146.0, 0.0]]:
 		map_ahead(float(sp[0]), float(sp[1]), float(sp[2]), float(sp[3]), float(sp[4]))
 	_outer_board_left = _ahead_spans.size()-_outer_board_left
 
@@ -958,11 +1105,41 @@ func make_enemy(id: int, kind: int, at: Vector3):
 	z.session = session
 	z.setup("res://assets/characters/zombies/z_%s.glb"%INFECTED[kind],at,"",true)
 	z.set_meta("kind",kind)
-	if hospital!=null: z.set_meta("never_prune",true)
+	if kind==BERSERKER: BERSERK_SCRIPT.dress(z)
+	if hospital!=null or riproom!=null: z.set_meta("never_prune",true)
+	z.attacks = attacks_for(kind)
+	z.menace = MENACE_BZ if kind==BERSERKER else (MENACE_QUICK if kind>=RUNNER_FIRST else MENACE)
 	enemies[id] = z
 	return z
 
+## 0.78: the blows each kind of infected throws (tools/blender/human/attack_clips.py; the library's own dual_heavy,
+## special_attack and boss_sweep among them): the townspeople everything, the students quick and wild, the staff
+## heavy, the laboratory's grabbing and biting, the runners snapping and diving at the legs, the Berserker its own.
+const ATTACKS_TOWN := ["atk_lunge_bite", "atk_grab_pull", "atk_overhead", "atk_backhand", "atk_claw_left", "atk_shove",
+	"atk_headbutt", "atk_tackle_low", "atk_flail", "dual_heavy", "special_attack"]
+const ATTACKS_STUDENT := ["atk_lunge_bite", "atk_claw_left", "atk_backhand", "atk_flail", "atk_bite_quick", "atk_shove", "atk_tackle_low"]
+const ATTACKS_STAFF := ["atk_overhead", "atk_grab_pull", "atk_headbutt", "atk_backhand", "atk_shove", "dual_heavy", "boss_sweep"]
+const ATTACKS_LAB := ["atk_lunge_bite", "atk_grab_pull", "atk_claw_left", "atk_flail", "atk_headbutt", "special_attack"]
+const ATTACKS_RUNNER := ["atk_bite_quick", "atk_claw_left", "atk_lunge_bite", "atk_tackle_low"]
+const ATTACKS_BZ := ["bz_swipe", "bz_bite", "bz_double_swipe", "bz_pounce_rake"]
+const MENACE := ["dual_1", "dual_2", "dual_3"]
+const MENACE_QUICK := ["dual_1", "dual_3"]
+const MENACE_BZ := ["bz_swipe"]
+static func attacks_for(kind: int) -> Array:
+	if kind==BERSERKER: return ATTACKS_BZ
+	if kind>=RUNNER_FIRST: return ATTACKS_RUNNER
+	if kind>=LAB_FIRST: return ATTACKS_LAB
+	if kind>=TEACHER_FIRST: return ATTACKS_STAFF
+	if kind>=STUDENT_FIRST: return ATTACKS_STUDENT
+	return ATTACKS_TOWN
+
+## A wave's infected for the player `p`. 0.75: from the map's own spawn points, walked out along the waypoint graph
+## (doorways, alley mouths, dead ends first), where nobody sees and nobody is near (spawn_director.gd `place_for`).
+## (Before 0.75 this picked a random spot 7.5-15 m away and liked one in plain view of the player best.)
 func spawn_near(p: Dictionary) -> bool:
+	if stage!=4 and stage!=5 and director!=null:
+		var placed: Vector3 = director.place_for(p)
+		if placed.is_finite(): return spawn(placed)!=null
 	var best := Vector3.INF
 	var score := -INF
 	var forward := Vector3(-sin(float(p.yaw)),0,-cos(float(p.yaw)))
@@ -978,15 +1155,22 @@ func spawn_near(p: Dictionary) -> bool:
 			if bool(flags.get("road_shut",false)): trial = Street.ORIGIN+Vector3(rng.randf_range(-2.5,2.5),0,rng.randf_range(3.0,7.0))
 		var at := ground(trial)
 		if not at.is_finite(): continue
-		var close := nearest(at,true)
-		if close and at.distance_to(session.team[close].pos)<4: continue
 		var cell := InteriorZombieNav.cell_of(at)
 		if is_nan(nav.floor_at(cell,at.y)): continue
-		var ray := PhysicsRayQueryParameters3D.create(at+Vector3.UP,p.pos+Vector3.UP,2)
-		var rank := -dir.dot(forward)+(2 if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty() else 0)
+		# 0.75: only where nobody sees and nobody is near (it used to rank a spot in plain view of the player higher).
+		if director!=null and director.guard and not director.clear(at,true): continue
+		var rank := -dir.dot(forward)+rng.randf()*.5
 		if rank>score:
 			score = rank
 			best = at
+	# (The store's last stand and the road's chase: where the pack is meant to come from is in plain view; then from
+	# the nearest hidden spawn point instead.)
+	if not best.is_finite() and director!=null:
+		# (On the road's chase once its gate is shut: only this side of it; the graph may still join the far side.)
+		if stage==4 and bool(flags.get("road_shut",false)):
+			best = director.place_for(p,func(at: Vector3) -> bool: return (at-Street.ORIGIN).z>Street.GATE.z+1.0)
+		else: best = director.place_for(p)
+	if not best.is_finite(): return false
 	return spawn(best)!=null
 
 func _in_rect(rect: Array) -> Vector3:
@@ -1005,7 +1189,11 @@ func fired(id: int) -> void:
 	threat = 3.0
 	var loud := 42.0 if p.rifle else 32.0
 	var space := get_world_3d().direct_space_state
-	for z in enemies.values():
+	# (0.75.1: and those held on their way out of a spawn point (spawn_director.gd): one held through a shot came out
+	# still asleep, the only one in the college's hall that had not heard it. Woken while held, it comes out hunting.)
+	var hearers: Array = enemies.values()
+	if director!=null: hearers.append_array(director.held_figures())
+	for z in hearers:
 		if not z.asleep or z.has_meta("boss"): continue
 		var d: float = z.position.distance_to(p.pos)
 		if d>loud: continue
@@ -1073,6 +1261,13 @@ func damage(id: int, victim: int, bone: String, point: Vector3, dir: Vector3, de
 	p.kills += 1
 	if rng.randf()<.48:
 		drops[victim] = [enemy.position,("healthkit:" if rng.randf()<.34 else "ammo:")+_roll_size(.55,.33)]
+	# 0.78: now and then gear or an attachment for the inventory (the quick and the specials more often).
+	var tier := 1 if int(enemy.get_meta("kind",-1))>=RUNNER_FIRST and int(enemy.get_meta("kind",-1))<LUCKY_KIND else 0
+	if rng.randf()<(.22 if tier>0 else .07):
+		next_drop += 1
+		var aside := Vector3(rng.randf_range(-.5,.5),0,rng.randf_range(-.5,.5))
+		var lie := ground(enemy.position+aside+Vector3.UP*.4)
+		drops[next_drop] = [lie if lie.is_finite() else enemy.position,InteriorItems.random_drop(rng,tier)]
 	_finish(id,victim,bone,dir)
 	_send_tear(enemy,torn,dir,knock)
 
@@ -1205,20 +1400,90 @@ func sense(delta: float) -> void:
 
 # ---------------------------------------------------------------- the host's tick
 
+## 0.77 (`--tick-trace`, diagnostics): a host tick over TICK_TRACE_MS prints where it went, part by part.
+## 0.81 (`--tick-profile`, tests): every tick's parts summed in `tick_sums` (label -> [ms, ticks]) instead.
+static var tick_profile := "--tick-profile" in OS.get_cmdline_user_args()
+static var tick_trace := "--tick-trace" in OS.get_cmdline_user_args() or tick_profile
+static var tick_sums := {}
+const TICK_TRACE_MS := 8.0
+var _tt: Array = []
+func _tt_mark(label: String) -> void:
+	if tick_trace: _tt.append([label, Time.get_ticks_usec()])
+func _tt_report() -> void:
+	if not tick_trace or _tt.size() < 2: return
+	if tick_profile:
+		for i in range(1, _tt.size()):
+			var e: Array = tick_sums.get(_tt[i][0], [0.0, 0])
+			e[0] += (int(_tt[i][1]) - int(_tt[i - 1][1])) / 1000.0
+			e[1] += 1
+			tick_sums[_tt[i][0]] = e
+		var r: Array = tick_sums.get("rest", [0.0, 0])
+		r[0] += (Time.get_ticks_usec() - int(_tt[-1][1])) / 1000.0
+		r[1] += 1
+		tick_sums["rest"] = r
+	var total := (Time.get_ticks_usec() - int(_tt[0][1])) / 1000.0
+	if total >= TICK_TRACE_MS:
+		var parts := []
+		for i in range(1, _tt.size()): parts.append([_tt[i][0], snappedf((int(_tt[i][1]) - int(_tt[i - 1][1])) / 1000.0, .01)])
+		parts.append(["rest", snappedf((Time.get_ticks_usec() - int(_tt[-1][1])) / 1000.0, .01)])
+		parts.sort_custom(func(a, b): return a[1] > b[1])
+		print("INTERIOR_TICK_TRACE ", JSON.stringify({"ms": snappedf(total, .01), "stage": stage, "later": _later.size(), "parts": parts.slice(0, 6)}))
+	_tt.clear()
+
+## 0.81 (host, every frame from `render`): the host's background reading of the ground (the read-ahead of the nav,
+## `premap_step`, and the waypoint graph filling in, `grow`) in a frame with no physics step, where there is room: a
+## tick that carries it is a long frame (1-1.4 ms of every step in new ground, the 1% lows). Each tick owes one share
+## of each (`_ahead_owed`, `_grow_owed`); a frame between two ticks takes it, or the next tick does (a phone at 60 fps
+## has no such frames: there it runs in the ticks as before). The same work at the same rate, only where it fits.
+var _ahead_owed := 0
+var _grow_owed := 0
+var _idle_pf := -1
+func idle_work() -> void:
+	if not multiplayer.is_server() or stepping: return
+	var pf := Engine.get_physics_frames()
+	var idle := pf==_idle_pf
+	_idle_pf = pf
+	if not idle: return
+	if _ahead_owed>0 and not _ahead_spans.is_empty():
+		_ahead_owed -= 1
+		premap_step(NAV_AHEAD_US)
+	if _grow_owed>0 and nav.waypoints!=null:
+		_grow_owed -= 1
+		nav.waypoints.grow(700)
+
 func tick(delta: float) -> void:
+	# (0.78: a stepped jump is building the run a stage a frame: nothing moves until it is done.)
+	if stepping: return
+	_tt_mark("start")
+	_tick(delta)
+	_tt_report()
+
+func _tick(delta: float) -> void:
 	nav.space = get_world_3d().direct_space_state
 	_waypoints_tick(delta)
 	say_time = maxf(0,say_time-delta)
 	if say_time<=0: text_line = ""
 	if stage>=OVER: return
 	_later_tick()
-	if not _ahead_spans.is_empty(): premap_step(NAV_AHEAD_US)
+	_tt_mark("later")
+	if director!=null: director.tick(delta)
+	_tt_mark("director")
+	# (0.81: a tick's share of the read-ahead runs here only when no frame between two ticks took it: `idle_work`.)
+	if not _ahead_spans.is_empty():
+		_ahead_owed += 1
+		if _ahead_owed>1:
+			_ahead_owed -= 1
+			premap_step(NAV_AHEAD_US)
+	else: _ahead_owed = 0
+	_tt_mark("premap")
 	escort(delta)
 	_road_seal_check()
 	office(delta)
 	drag_tick()
 	heal_tick(delta)
+	_tt_mark("escort..heal")
 	sense(delta)
+	_tt_mark("sense")
 	stage_time += delta
 	var living: Array = session.team.keys().filter(func(id): return session.team[id].hp>0)
 	if living.is_empty() or guide_hp<=0:
@@ -1252,7 +1517,8 @@ func tick(delta: float) -> void:
 			wave_total = wave_left+back_left
 			next_spawn = 0
 	if stage==5: _mop_up(delta)
-	if stage==5 and wave_left==0 and back_left==0 and enemies.is_empty():
+	# (0.75: and none held on its way out of a spawn point.)
+	if stage==5 and wave_left==0 and back_left==0 and enemies.is_empty() and (director==null or director.held_count()==0):
 		stage = 6
 		stage_time = 0.0
 		office_wait = 4.0
@@ -1275,15 +1541,25 @@ func tick(delta: float) -> void:
 	_guard_tick(delta)
 	if stage>=10 and stage<16: _school_tick(delta,living)
 	elif stage>=16 and stage<HOSPITAL:
-		if escape!=null and not bool(flags.get("bridge_out",false)): escape._move_people(delta)
+		if escape!=null and not people_gone(): escape._move_people(delta)
 		_outer_tick(delta,living)
 		# 0.68: across the bridge, the board up: on into the hospital once everyone is ready.
 		if bool(flags.get("bridge_out",false)) and board_all_ready(): start_hospital()
 	elif stage==HOSPITAL and hospital!=null:
+		_tt_mark("story..")
 		hospital.host_tick(self,delta,living)
+		_tt_mark("hospital")
+		# 0.73: through Doctor Louie's door, the board up: on into the Rip Room once everyone is ready.
+		if bool(flags.get("rip_out",false)) and board_all_ready(): start_riproom()
+	elif stage==RIPROOM and riproom!=null:
+		_tt_mark("story..")
+		riproom.host_tick(self,delta,living)
+		_tt_mark("riproom")
 	var hunting := 0
 	for z in enemies.values():
 		if not z.asleep: hunting += 1
+	# (0.75: and those held on their way out of a hidden spawn point.)
+	if director!=null: hunting += director.held_count()
 	var cap: int = maxi(8,session.team.size()*5)
 	next_spawn -= delta
 	threat = maxf(0,threat-delta)
@@ -1333,10 +1609,12 @@ func tick(delta: float) -> void:
 		if is_instance_valid(c): underfoot.append(c.where())
 	var keys := enemies.keys()
 	var door_at := Street.ORIGIN+Street.BACK_DOOR
+	_crowd_fill()
 	for j in keys.size():
 		var z = enemies[keys[j]]
 		if z.hp<=0 or z.has_meta("boss"): continue
 		if z.asleep:
+			z.alone = _alone(z.position)
 			z.idle(delta)
 			continue
 		var id := nearest(z.position)
@@ -1369,7 +1647,9 @@ func tick(delta: float) -> void:
 		if z.position.distance_to(target)<7: threat = 3.0
 		var aim: Vector3 = target
 		var crawling := false
-		if stage==HOSPITAL and hospital!=null:
+		if stage==RIPROOM and riproom!=null:
+			aim = riproom.steer(z.position,target,flags)
+		elif stage==HOSPITAL and hospital!=null:
 			aim = hospital.steer(z.position,target,flags)
 		elif stage>=16 and outer_street!=null:
 			aim = outer_street.steer(z.position,target,flags)
@@ -1380,7 +1660,8 @@ func tick(delta: float) -> void:
 				z.pose("walk_hurt")
 				continue
 			crawling = school.squeeze(z)
-		var struck: bool = z.chase(delta,aim,nav,j==Engine.get_physics_frames()%maxi(keys.size(),1),underfoot,aim==target)
+		var can_search: bool = j==Engine.get_physics_frames()%maxi(keys.size(),1)
+		var struck: bool = berserk.tick(z,delta,aim,target,id,can_search,underfoot) if z.has_meta("bz") and berserk!=null else z.chase(delta,aim,nav,can_search,underfoot,aim==target)
 		if crawling and z.stun<=0.0: z.pose("crawl")
 		if struck:
 			if at_door: pass
@@ -1389,12 +1670,59 @@ func tick(delta: float) -> void:
 			elif z.position.distance_to(session.team[id].pos)>1.75: pass   # 0.47: only the one it is at
 			else:
 				var hurt := mini(maxi(3,9-3*int(z.arms_lost)),int(session.team[id].hp))
+				# 0.73: a runner's blows are light and quick.
+				if int(z.get_meta("kind",-1))>=RUNNER_FIRST and int(z.get_meta("kind",-1))<RUNNER_FIRST+5:
+					hurt = mini(3,int(session.team[id].hp))
+					z.attack_wait = 1.6
+				hurt = armored(session.team[id],hurt)
 				if log_hits: hit_log.append([id,z.back,flags.get("backdoor",false),z.position.distance_to(session.team[id].pos)])
 				if log_hits: print("INTERIOR_COOP_HIT id %d hp %d z %s back %s at %s d %.2f stage %d" % [id,int(session.team[id].hp),(z.position-Street.ORIGIN).snapped(Vector3.ONE*.01),z.back,(target-Street.ORIGIN).snapped(Vector3.ONE*.01),z.position.distance_to(target),stage])
 				session.team[id].hp -= hurt
 				session.team[id].hurt += hurt
 				pressure += .35
-				session.hurt(id,hurt)
+				session.hurt(id,hurt,z.position)
+
+## 0.81 (host, each tick): where every figure stands, by 1.2 m square, so a sleeping one knows whether anyone is near
+## it (figure.gd `idle`: one with nobody near and nothing moving it skips its slide).
+const CROWD_CELL := 1.2
+var _crowd := {}
+func _crowd_fill() -> void:
+	_crowd.clear()
+	for z in enemies.values():
+		if is_instance_valid(z): _crowd_add(z.position)
+	for id: int in session.team: _crowd_add(session.team[id].pos)
+	if escape!=null:
+		for f in escape.people:
+			if is_instance_valid(f): _crowd_add(f.position)
+	if is_instance_valid(guide): _crowd_add(guide.position)
+func _crowd_add(at: Vector3) -> void:
+	var k := Vector3i(floori(at.x/CROWD_CELL),floori(at.y/2.0),floori(at.z/CROWD_CELL))
+	_crowd[k] = int(_crowd.get(k,0))+1
+## Nobody but itself in its square and the eight round it (on its level).
+func _alone(at: Vector3) -> bool:
+	var cx := floori(at.x/CROWD_CELL)
+	var cy := floori(at.y/2.0)
+	var cz := floori(at.z/CROWD_CELL)
+	var n := 0
+	for dx in range(-1,2):
+		for dz in range(-1,2):
+			n += int(_crowd.get(Vector3i(cx+dx,cy,cz+dz),0))
+	return n<=1
+
+## 0.78 (host): a boss down: three good pieces round where he fell.
+func boss_loot(at: Vector3) -> void:
+	for i in 3:
+		next_drop += 1
+		var a := TAU*float(i)/3.0+rng.randf()
+		var lie := ground(at+Vector3(cos(a),0,sin(a))*rng.randf_range(1.0,1.8)+Vector3.UP*.6)
+		drops[next_drop] = [lie if lie.is_finite() else at,InteriorItems.random_drop(rng,2)]
+
+## 0.78 (host): what the armour a squad member wears (their inventory's gear, `armor` in the team table) leaves of
+## a blow from the infected: reduction = armor / (armor + 200), never below one point.
+static func armored(p: Dictionary, hurt: int) -> int:
+	var a := float(p.get("armor",0))
+	if a<=0.0 or hurt<=0: return hurt
+	return clampi(roundi(float(hurt)*(1.0-InteriorItems.reduction(a))),1,hurt)
 
 ## 0.49 (host): once the last of the waves is in, what is left must be reachable. Those still at the shut back door
 ## break it in (4 s after nobody is left inside to fight); any others that stay out of the mart for 15 s (stuck,
@@ -1459,6 +1787,9 @@ func _hammer(z, delta: float, front := true) -> void:
 		nav.forget_box(AABB(Street.ORIGIN+Street.BACK_DOOR-Vector3(1.6,0,1.6),Vector3(3.2,2.6,3.2)))
 
 func render(delta: float) -> void:
+	idle_work()
+	# (0.71: a map jump's rebuild keeps everything on every game: the host's flag.)
+	if not keep_all and bool(flags.get("keep_all",false)): keep_all = true
 	street.sync(flags)
 	if bool(flags.get("heavy_clean",false)) and not _heavy_cleaned: clean_before_heavy()
 	var volume := -9.0 if threat>0 and stage<OVER else -45.0
@@ -1473,6 +1804,11 @@ func render(delta: float) -> void:
 		if drop_nodes.has(k): continue
 		if str(drops[k][1]).begins_with("weapon:"):
 			drop_nodes[k] = _lay_weapon(str(drops[k][1]).trim_prefix("weapon:"),drops[k][0],float(k%17)*.37)
+			Shine.apply(drop_nodes[k])
+			continue
+		# 0.78: a piece of gear or an attachment, lying there (scripts/inventory/loot_view.gd).
+		if str(drops[k][1]).begins_with("gear:") or str(drops[k][1]).begins_with("attach:"):
+			drop_nodes[k] = LOOT_VIEW.lay(self,InteriorItems.from_drop(str(drops[k][1])),drops[k][0],float(k%17)*.37)
 			Shine.apply(drop_nodes[k])
 			continue
 		var node := Node3D.new()
@@ -1503,7 +1839,7 @@ func render(delta: float) -> void:
 	# (0.55: a debug teleport ahead of the run, into the backstreets or the college, wakes them early on every peer.)
 	if flags.get("woken",false) and not ahead_awake: wake_ahead()
 	if not cleaned and stage>=8 and stage<OVER and _all_out_back(): _leave_behind()
-	if school!=null and stage<16 and not bool(flags.get("pilcst_out",false)):
+	if school!=null and (keep_all or (stage<16 and not bool(flags.get("pilcst_out",false)))):
 		var viewer: Vector3 = session.main.player.global_position if session.main.get("player")!=null else Street.ORIGIN
 		school.sync(flags,delta,viewer)
 		_hide_far(delta)
@@ -1511,18 +1847,29 @@ func render(delta: float) -> void:
 		if flags.get("school_shut",false) and not school_unloaded:
 			school_unloaded = true
 			_soft_unload(Street.ORIGIN+Vector3(-16,-30,470),Street.ORIGIN+KEEP_HI,"backstreets",[],true)
+			_stream_drop("backstreets")
 	elif school!=null and bool(flags.get("outer_sealed_behind",false)):
 		school._rear_gate_sync(flags,delta)
 	if escape!=null: escape.render(delta)
 	if bool(flags.get("outer_built",false)) and outer_street==null and not bool(flags.get("bridge_out",false)): build_outer_street()
-	if outer_street!=null and not bool(flags.get("bridge_out",false)): outer_street.sync(flags,delta,session.main.player.global_position if session.main.get("player")!=null else Vector3.INF)
+	if outer_street!=null and (keep_all or not bool(flags.get("bridge_out",false))): outer_street.sync(flags,delta,session.main.player.global_position if session.main.get("player")!=null else Vector3.INF)
 	# 0.68: across the bridge Ma'am Teves and her students are gone; the hospital once it is built.
-	if bool(flags.get("bridge_out",false)) and escape!=null and not escape.people.is_empty():
+	# (0.84: gone from the start of Outer Street, `people_gone`.)
+	if people_gone() and escape!=null and not escape.people.is_empty():
 		for f in escape.people:
 			if is_instance_valid(f): f.queue_free()
 		escape.people.clear()
-	if bool(flags.get("hosp_built",false)) and hospital==null: build_hospital()
-	if hospital!=null: hospital.sync(flags,delta,session.main.player.global_position if session.main.get("player")!=null else Vector3.INF)
+		escape._paths.clear()
+	if bool(flags.get("hosp_built",false)) and hospital==null and not bool(flags.get("rip_built",false)): build_hospital()
+	if hospital!=null and not _hosp_left: hospital.sync(flags,delta,session.main.player.global_position if session.main.get("player")!=null else Vector3.INF)
+	# 0.73: the Rip Room once it is built; its echo on every bus while the squad is in it.
+	if bool(flags.get("rip_built",false)) and riproom==null: build_riproom()
+	if riproom!=null: riproom.sync(flags,delta,session.main.player.global_position if session.main.get("player")!=null else Vector3.INF)
+	if berserk!=null: berserk.render(delta)
+	var echo := stage==RIPROOM and riproom!=null
+	if echo!=_echo_on:
+		_echo_on = echo
+		RIP_ECHO.apply(echo)
 
 ## 0.51 (every peer): the infected and the dead on floors the school is not drawing (`school.shown`: the viewer's
 ## floor and the ones next to it) are not drawn either: there is a floor slab or two between. Nothing else about
@@ -1545,6 +1892,7 @@ func _hide_far(delta: float) -> void:
 
 ## 0.46: a dropped weapon on the ground: its own model, lying on its side.
 const WEAPON_LENGTH := {"pistol":.2,"rifle":.92,"shotgun":1.0,"sniper":1.15}
+const LOOT_VIEW := preload("res://scripts/inventory/loot_view.gd")
 func _lay_weapon(which: String, at: Vector3, yaw: float) -> Node3D:
 	var holder := Node3D.new()
 	add_child(holder)
@@ -1553,7 +1901,10 @@ func _lay_weapon(which: String, at: Vector3, yaw: float) -> Node3D:
 	var cls := InteriorArsenal.class_of(which)
 	var scene: PackedScene = {"pistol":InteriorGun.GLOCK,"rifle":InteriorGun.RIFLE,"shotgun":InteriorGun.SHOTGUN,"sniper":InteriorGun.SNIPER}.get(cls,InteriorGun.GLOCK)
 	var own := InteriorArsenal.model_path(which)
-	if own!="" and ResourceLoader.exists(own): scene = load(own) as PackedScene
+	# (0.75.1: read once for the run, not on the frame a weapon is laid down: InteriorArsenal.scene.)
+	var kept := InteriorArsenal.scene(which) if own!="" else null
+	if kept!=null: scene = kept
+	else: own = ""
 	var real_length: float = {"pistol":.22,"rifle":.92,"shotgun":1.0,"sniper":1.2}.get(cls,.5)
 	var gun := scene.instantiate() as Node3D
 	holder.add_child(gun)
@@ -1647,6 +1998,7 @@ func _unload_road() -> void:
 	road_unloaded = true
 	var t := Time.get_ticks_usec()
 	_soft_unload(Street.ORIGIN+ROAD_KEEP_LO,Street.ORIGIN+ROAD_KEEP_HI,"chapter one",[AABB(Street.ORIGIN+KEEP_LO,KEEP_HI-KEEP_LO)],true)
+	_stream_drop("town")
 	print("INTERIOR_COOP_ROAD putting chapter one away (%.1f ms to start)" % [(Time.get_ticks_usec()-t)/1000.0])
 
 ## 0.46 (every peer): the mart is done with and the team is in the backstreets: the solo world, the canal, Store
@@ -1655,6 +2007,8 @@ func _unload_road() -> void:
 func _leave_behind() -> void:
 	cleaned = true
 	_soft_unload(Street.ORIGIN+KEEP_LO,Street.ORIGIN+KEEP_HI,"behind",[],true)
+	_stream_drop("town")
+	_stream_drop("street")
 
 ## 0.55: the boxes `_soft_unload` kept (world): a place outside any of them has been put away behind the run.
 ## (0.66: each unload keeps a set of boxes; a place is put away when it is outside every box of some set.)
@@ -1669,6 +2023,10 @@ var kept: Array = []
 const UNLOAD_BUDGET_MS := 2.0
 var _unload_jobs: Array = []
 func _soft_unload(lo: Vector3, hi: Vector3, label: String, also: Array = [], sliced := false) -> void:
+	# (0.71: a map jump rebuilt the world with nothing put away behind the run: `keep_all`.)
+	if keep_all:
+		print("INTERIOR_COOP_CLEANUP %s kept (debug: everything stays after a map jump)" % label)
+		return
 	var keep := AABB(lo,hi-lo)
 	var keeps: Array[AABB] = [keep]
 	for b: AABB in also: keeps.append(b)
@@ -1751,16 +2109,25 @@ func _prune_one(node: Node, keeps: Array, hidden: Array, depth: int, stack: Arra
 	# walking the scene: it has its own seals.
 	if node.has_meta("never_prune"): return
 	var n := node as Node3D
-	if not n.visible: return
+	# (0.81: hidden only by performance.gd's distance zones (`perf_hidden`: the house's rooms once the squad is out
+	# of the courtyard) is not put away: it is, here, processing and all. The hamsters, the fish and the room's
+	# own sounds ran on to the Rip Room's top floor.)
+	if not n.visible and not n.has_meta("perf_hidden"): return
 	var box := _world_box(n)
 	if box.size==Vector3.ZERO and depth>0: return
 	var touches := false
 	for k: AABB in keeps:
 		if box.intersects(k): touches = true
 	if box.size!=Vector3.ZERO and not touches:
-		if _holds_moon(n): return
+		# (0.81: what holds the moon or the sky is kept, but not what lies beside them in it: the house holds the
+		# night's environment, and its rooms, pets and all, went on running behind it.)
+		if _holds_moon(n):
+			if depth<=6:
+				for c in n.get_children(): stack.append([c,depth+1])
+			return
 		n.visible = false
 		n.process_mode = Node.PROCESS_MODE_DISABLED
+		n.remove_meta("perf_hidden")
 		hidden[0] += 1
 		unloaded.append(n)
 		return
@@ -1790,16 +2157,20 @@ func _prune(node: Node, keeps: Array, hidden: Array, depth: int) -> void:
 	if not node is Node3D or node is DirectionalLight3D or node is WorldEnvironment or node is Camera3D: return
 	if node.has_meta("never_prune"): return
 	var n := node as Node3D
-	if not n.visible: return
+	if not n.visible and not n.has_meta("perf_hidden"): return
 	var box := _world_box(n)
 	if box.size==Vector3.ZERO and depth>0: return
 	var touches := false
 	for k: AABB in keeps:
 		if box.intersects(k): touches = true
 	if box.size!=Vector3.ZERO and not touches:
-		if _holds_moon(n): return
+		if _holds_moon(n):
+			if depth<=6:
+				for c in n.get_children(): _prune(c,keeps,hidden,depth+1)
+			return
 		n.visible = false
 		n.process_mode = Node.PROCESS_MODE_DISABLED
+		n.remove_meta("perf_hidden")
 		hidden[0] += 1
 		unloaded.append(n)
 		return
@@ -1811,6 +2182,7 @@ func _prune(node: Node, keeps: Array, hidden: Array, depth: int) -> void:
 ## colliders keep the ground under the dead).
 var unloaded: Array = []
 func free_unloaded() -> int:
+	if keep_all: return 0
 	var freed := 0
 	# (0.66: a sliced unload still under way is finished first, here, in one go.)
 	while not _unload_jobs.is_empty():
@@ -1929,14 +2301,21 @@ func _waypoints_tick(delta: float) -> void:
 		for id: int in session.team:
 			if int(session.team[id].hp)>0: at.append(session.team[id].pos)
 		nav.waypoints.seed_around(at)
+		_tt_mark("way seed")
 	# (0.56: every other tick, 700 µs: one node costs ~.55 ms (rays, links), so the budget always ran over, and the
 	# graph filling in round a player who had just arrived (8000 points in the college) was 2.5-4 ms of every tick for
 	# twenty seconds. It fills in over about forty now.)
-	if Engine.get_physics_frames()%2==0: nav.waypoints.grow(700)
+	if Engine.get_physics_frames()%2==0:
+		_grow_owed += 1
+		if _grow_owed>1:
+			_grow_owed -= 1
+			nav.waypoints.grow(700)
+	_tt_mark("way grow")
 	_seed_wait -= delta
 	if _seed_wait<=0.0 and stage<OVER:
 		_seed_wait = 2.5
 		_scatter()
+		_tt_mark("way scatter")
 
 ## Every 22 m square the graph has filled in, joined to the players, gets its roll once: a weapon (most squares),
 ## an ammunition box, a healthkit, each somewhere a body can walk to.
@@ -1969,6 +2348,8 @@ func _scatter() -> void:
 		if rng.randf()<.6: rolls.append("weapon")
 		if rng.randf()<.45: rolls.append("ammo")
 		if rng.randf()<.3: rolls.append("healthkit")
+		# 0.78: gear and attachments left lying about, for the inventory.
+		if rng.randf()<.3: rolls.append("gear")
 		for what: String in rolls:
 			for attempt in 8:
 				var at: Vector3 = spots[rng.randi_range(0,spots.size()-1)]
@@ -1976,7 +2357,9 @@ func _scatter() -> void:
 				var floor_at := ground(at+Vector3.UP*.3)
 				if not floor_at.is_finite(): continue
 				next_drop += 1
-				if what=="weapon":
+				if what=="gear":
+					drops[next_drop] = [floor_at,InteriorItems.random_drop(rng,0)]
+				elif what=="weapon":
 					var wid := InteriorArsenal.pick(rng)
 					var size := int(InteriorArsenal.stats(wid).get("mag",int(InteriorGun.PROFILES[InteriorArsenal.class_of(wid)].mag)))
 					drops[next_drop] = [floor_at,"weapon:"+wid,[size,true,size*rng.randi_range(1,3)]]
@@ -2291,6 +2674,8 @@ func _build_school() -> void:
 	escape = ESCAPE.new()
 	add_child(escape)
 	escape.setup(self)
+	# 0.81: PILCST, its yard and field, the rear gate, on the world ring (a slice a frame).
+	_stream_add("school",[school])
 
 func _page_time(page: int) -> float:
 	return clampf(4.0+str(STORY[page]).length()/30.0,8.0,15.0)
@@ -2504,6 +2889,9 @@ func _force_mech_door() -> void:
 func build_outer_street() -> void:
 	if outer_street!=null: return
 	outer_street = OUTER_STREET.new()
+	# 0.70: never put away by an earlier chapter's unload (a debug jump builds it before PILCST's `clean` catches up,
+	# and that box ends at z 864: the bridge's far half went bare); it has its own seals (the kiosk, the bridge's board).
+	outer_street.set_meta("never_prune", true)
 	street.add_child(outer_street)
 	outer_street.build(street)
 	outer_street.after_build(self)
@@ -2543,11 +2931,19 @@ func start_outer_street() -> void:
 	stage_time = 0.0
 	print("INTERIOR_COOP_OUTER start")
 
+## 0.84 (owner: "let the Students and Maam Teves disappear in the Outer Streets stage"): Ma'am Teves and her
+## students are not taken past PILCST's rear gate: gone on every peer once Outer Street is under way (its flag is set
+## when the squad leaves the rear gate's board, and by the debug jumps into it), not only across the bridge.
+func people_gone() -> bool:
+	return bool(flags.get("outer_built",false)) or bool(flags.get("bridge_out",false))
+
 ## 0.68 (host): across the bridge: Ma'am Teves and her students stay behind, the chapter's board comes up and the
-## hospital loads behind it (session.gd's loading steps); everyone READY: `start_hospital`.
+## hospital loads behind it (session.gd's loading steps); everyone READY: `start_hospital`. (0.70: once the far bank's
+## checkpoint gate has rolled shut behind the squad: outer_street.gd `_close_gate`, `_gate_closed`.)
 func _win_outer_street() -> void:
 	if stage>=OVER or bool(flags.get("bridge_out",false)): return
 	flags.bridge_out = true
+	flags.bridge_gate = true
 	flags.board = true
 	for id: int in session.team: session.team[id].next_ready = session.is_bot(id)
 	print("INTERIOR_COOP_OUTER across the bridge, board up")
@@ -2568,9 +2964,12 @@ func build_hospital() -> void:
 func leave_outer_street() -> void:
 	if bool(flags.get("outer_left_here",false)): return
 	flags.outer_left_here = true
+	if keep_all: return
 	var lo: Vector3 = Street.ORIGIN+HOSPITAL_SCRIPT.HO+Vector3(-260,-30,-240)
 	_soft_unload(lo,lo+Vector3(520,120,520),"outer street")
+	_stream_drop("school")
 	if outer_street!=null:
+		outer_street.stream_stop()
 		outer_street.visible = false
 		outer_street.process_mode = Node.PROCESS_MODE_DISABLED
 		for c in outer_street.get_children(): _free_stack.append(c)
@@ -2591,6 +2990,13 @@ func premap_hospital() -> bool:
 func hospital_assets() -> Array:
 	var out: Array = []
 	for i in range(LAB_FIRST,INFECTED.size()): out.append("res://assets/characters/zombies/z_%s.glb" % INFECTED[i])
+	# (0.69: the town's and the school's infected the hospital's floors also use, loaded and warmed behind the board too:
+	# first seen mid-play they cost a load and a shader compile, a 68 ms frame on the phone path at the second floor.)
+	var older := {}
+	for pool: Array in [HOSPITAL_SCRIPT.POOL_F1,HOSPITAL_SCRIPT.POOL_F2,HOSPITAL_SCRIPT.POOL_CAFE]:
+		for k in pool:
+			if int(k)<LAB_FIRST: older[int(k)] = true
+	for k: int in older: out.append("res://assets/characters/zombies/z_%s.glb" % INFECTED[k])
 	for k in ["berido","doctor_m","doctor_f","nurse_f","nurse_m","police_1","police_2"]: out.append("res://assets/characters/survivors/hosp_%s.glb" % k)
 	out.append(LUCKY_BODY.ASSET)
 	out.append(LUCKY_BODY.CLIPS_ASSET)
@@ -2621,14 +3027,101 @@ func start_hospital() -> void:
 	say("",0.0)
 	print("INTERIOR_COOP_HOSPITAL start")
 
-func _win_hospital() -> void:
+## 0.73 (host): Doctor Louie has opened his door and told them of the forest: the board comes up and the Rip Room
+## loads behind it (session.gd's loading steps); everyone READY: `start_riproom`.
+func _leave_hospital() -> void:
+	if stage!=HOSPITAL or bool(flags.get("rip_out",false)): return
+	flags.rip_out = true
+	flags.board = true
+	for id: int in session.team: session.team[id].next_ready = session.is_bot(id)
+	print("INTERIOR_COOP_HOSPITAL through Doctor Louie's door, board up")
+
+## (host + every peer, idempotent) Builds the Rip Room (only from the board's loading, or a debug jump).
+func build_riproom() -> void:
+	if riproom!=null: return
+	# 0.74: the Berserker's clips into the infected's library (behind the board, with the rest of the Rip Room).
+	BERSERK_SCRIPT.add_clips()
+	if berserk==null: berserk = BERSERK_SCRIPT.new(self)
+	riproom = RIP_SCRIPT.new()
+	riproom.set_meta("never_prune", true)
+	street.add_child(riproom)
+	riproom.build(street)
+	riproom.after_build(self)
+	if multiplayer.is_server():
+		nav.forget_box(AABB(riproom.world(RIP_SCRIPT.RO+Vector3(-45,-2,-15)),Vector3(90,130,430)))
+
+## (every peer, behind the board) The hospital put away: hidden, stopped, its people gone, its meshes let go of.
+func leave_hospital() -> void:
+	if _hosp_left: return
+	_hosp_left = true
+	if hospital==null or keep_all: return
+	hospital.visible = false
+	hospital.process_mode = Node.PROCESS_MODE_DISABLED
+	hospital.stream_stop()
+	for n in [hospital.doc, hospital.louie]:
+		if n!=null and is_instance_valid(n): n.queue_free()
+	for it in hospital.item_nodes.values():
+		if is_instance_valid(it): it.queue_free()
+	for lst: Array in [victims, corpses]:
+		for i in range(lst.size()-1,-1,-1):
+			if is_instance_valid(lst[i]): lst[i].queue_free()
+			lst.remove_at(i)
+	for c in hospital.get_children(): _free_stack.append(c)
+
+## (host, a loading step behind the board) The Rip Room's floors read into the nav's map (the yellow rooms', where
+## the runners hunt, and the ballroom's).
+func premap_riproom() -> bool:
+	if not multiplayer.is_server(): return true
+	if not bool(flags.get("rip_premapped",false)):
+		flags.rip_premapped = true
+		var o: Vector3 = RIP_SCRIPT.RO
+		for y in RIP_SCRIPT.L: map_ahead(o.x-32.0,o.x+32.0,o.z+90.0,o.z+154.0,float(y))
+		map_ahead(o.x-30.0,o.x+30.0,o.z+188.0,o.z+248.0,RIP_SCRIPT.B3)
+	if not _ahead_spans.is_empty(): premap_step(10000)
+	return _ahead_spans.is_empty()
+
+## 0.73: what the Rip Room brings (loaded behind the board): its runners.
+func riproom_assets() -> Array:
+	var out: Array = []
+	for i in range(RUNNER_FIRST,INFECTED.size()): out.append("res://assets/characters/zombies/z_%s.glb" % INFECTED[i])
+	if ResourceLoader.exists(BERSERK_SCRIPT.CLIPS_ASSET): out.append(BERSERK_SCRIPT.CLIPS_ASSET)
+	return out
+
+## 0.73 (host): everyone READY at Doctor Louie's door: the squad in the Rip Room's vestibule (stage 19).
+func start_riproom() -> void:
+	build_riproom()
+	flags.rip_built = true
+	flags.board = false
+	for id: int in session.team: session.team[id].next_ready = false
+	for k in enemies.keys():
+		if is_instance_valid(enemies[k]): enemies[k].queue_free()
+		enemies.erase(k)
+	var base: Vector3 = riproom.world(RIP_SCRIPT.RO+RIP_SCRIPT.SPAWN)
+	var i := 0
+	for id: int in session.team:
+		var spot := ground(base+Vector3(float(i%4)*1.1-1.65,.5,-float(i/4)*1.3))
+		if not spot.is_finite(): spot = base
+		if session.is_bot(id) and session.bots!=null and session.bots.bots.has(id):
+			session.bots.bots[id].body.global_position = spot
+		else:
+			session.debug_move_one(id,spot,PI)
+		i += 1
+	stage = RIPROOM
+	stage_time = 0.0
+	threat = 0.0
+	say("",0.0)
+	print("INTERIOR_COOP_RIP start")
+
+## 0.73 (host): the whole squad at the door at the top of the atrium: as far as the Rip Room goes for now.
+func _win_riproom() -> void:
 	if stage>=OVER: return
 	stage = WON
-	say("The flare is up over the hospital.",12)
-	print("INTERIOR_COOP_HOSPITAL won")
+	say("",0.0)
+	print("INTERIOR_COOP_RIP won")
 
 ## 0.68: the boss fight under way (Heavy-arm's at PILCST's rear gate, or Doctor Lucky's in the laboratory).
 func boss_fight():
+	if stage>=RIPROOM: return null
 	if hospital!=null and hospital.lucky!=null: return hospital.lucky
 	if escape!=null and escape.fight!=null: return escape.fight
 	return null
@@ -2678,7 +3171,8 @@ func _class_in_session(f: int) -> void:
 	print("INTERIOR_COOP_SCHOOL class of %d standing on floor %d" % [made,f+1])
 
 func _alive_count() -> int:
-	var n := 0
+	# (0.75: one held on its way out of a spawn point is alive too.)
+	var n: int = director.held_count() if director!=null else 0
 	for z in enemies.values():
 		if is_instance_valid(z) and not z.dead and z.hp>0: n += 1
 	return n
@@ -2741,11 +3235,14 @@ func _burst(i: int) -> void:
 	var n := clampi(2+(session.team.size()+1)/2,2,4)
 	n = mini(n,maxi(room_left,1))
 	var made := 0
+	# (0.75: made behind the door as it gives, unseen through it: they burst out of it, never appear in front of
+	# anyone. The door itself swings a moment later on every peer.)
+	var dress := func(f) -> void:
+		f.stun = rng.randf_range(.1,.5)
+		f.stun_clip = "alert"
 	for at: Vector3 in school.behind(i,n):
-		var z = spawn(ground(at),false,true)
+		var z = spawn_lurker(ground(at),_school_kind(),false,dress,0.0,true)
 		if z==null: continue
-		z.stun = rng.randf_range(.1,.5)
-		z.stun_clip = "alert"
 		made += 1
 	threat = 3.0
 	print("INTERIOR_COOP_SCHOOL door %s broke, %d out" % [school.doors[i].room,made])
@@ -2899,10 +3396,12 @@ const JUMPS := {
 	# 0.65: Market Row (outer_row.gd) and the long bridge.
 	"outermart": [16, Vector3(58.25, .15, 757.6), PI, "Outer Street: the mart's loading door", {"outer": ["outer_avenue", "outer_pileup", "outer_shutter_seen", "outer_cutters", "outer_shutter", "outer_power", "outer_platform", "outer_train", "outer_exit", "outer_up", "outer_pizza", "outer_court", "outer_alley"]}],
 	"outerbridge": [17, Vector3(94.0, 0, 797.0), PI, "Outer Street: the long bridge, the row behind", {"fresh": true}],
+	# 0.70: the far bank (outer_bank.gd): the end of the deck, the checkpoint's gate ahead (open).
+	"outerbank": [17, Vector3(94.1, 2.0, 1074.0), PI, "Outer Street: the bridge's far end, the checkpoint's gate ahead", {}],
 	# 0.68: the hospital ("hosp": its objectives' flags done before it; spots hospital-local + HOSPITAL_SCRIPT.HO).
 	"hospital": [18, HOSPITAL_SCRIPT.HO + Vector3(0, 0, -15.0), PI, "The hospital: outside, the ambulances", {"fresh": true, "hosp": []}],
 	"hosplobby": [18, HOSPITAL_SCRIPT.HO + Vector3(0, 0, 5.0), PI, "The hospital: the lobby, the shutters down behind", {"hosp": ["hosp_talked", "hosp_inside"]}],
-	"hospstairs": [18, HOSPITAL_SCRIPT.HO + Vector3(-18.5, 0, 33.0), PI, "The hospital: the stairwell at the end of the back corridor", {"hosp": ["hosp_talked", "hosp_inside"], "zones": ["lobby", "hall", "er", "back"]}],
+	"hospstairs": [18, HOSPITAL_SCRIPT.HO + Vector3(-18.5, 0, 33.0), PI, "The hospital: the stairwell at the end of the back corridor", {"hosp": ["hosp_talked", "hosp_inside"], "zones": ["lobby", "hall", "er", "back", "pharmacy"]}],
 	"hosp2f": [18, HOSPITAL_SCRIPT.HO + Vector3(-12.0, 4.2, 23.3), -PI * .5, "The hospital: the second floor's corridor", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs"]}],
 	"berido": [18, HOSPITAL_SCRIPT.HO + Vector3(12.6, 4.2, 32.7), -PI * .5, "The hospital: the theatre, by the hole into the supply room", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs"]}],
 	"kitchen": [18, HOSPITAL_SCRIPT.HO + Vector3(-21.0, 4.2, 17.5), PI, "The hospital: the cafeteria's kitchen, at the ladder", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk"]}],
@@ -2911,7 +3410,22 @@ const JUMPS := {
 	"labdoor": [18, HOSPITAL_SCRIPT.HO + Vector3(-2.0, 8.4, 24.0), -PI * .5, "The hospital: the laboratory's door, everything found", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk", "hosp_ladder", "hosp_records", "hosp_bookcase", "hosp_third", "hosp_items"]}],
 	"lab": [18, HOSPITAL_SCRIPT.HO + Vector3(2.0, 8.4, 24.0), -PI * .5, "The hospital: the laboratory open, its people coming", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk", "hosp_ladder", "hosp_records", "hosp_bookcase", "hosp_third", "hosp_items", "lab_open"]}],
 	"lucky": [18, HOSPITAL_SCRIPT.HO + Vector3(8.0, 8.4, 20.0), 0.0, "The hospital: the laboratory, Doctor Lucky coming out of his pod", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk", "hosp_ladder", "hosp_records", "hosp_bookcase", "hosp_third", "hosp_items", "lab_open", "hosp_lab_clear", "hosp_story"]}],
-	"hosproof": [18, HOSPITAL_SCRIPT.HO + Vector3(14.0, 16.2, 30.0), PI, "The hospital: the roof, the flare", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk", "hosp_ladder", "hosp_records", "hosp_bookcase", "hosp_third", "hosp_items", "lab_open", "hosp_lab_clear", "hosp_story", "hosp_lucky_dead", "hosp_roof"]}],
+	"hosproof": [18, HOSPITAL_SCRIPT.HO + Vector3(14.0, 16.2, 30.0), PI, "The hospital: the roof, Doctor Louie calling", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk", "hosp_ladder", "hosp_records", "hosp_bookcase", "hosp_third", "hosp_items", "lab_open", "hosp_lab_clear", "hosp_story", "hosp_lucky_dead", "hosp_roof"]}],
+	# 0.73: Doctor Louie and his hallway; the Rip Room ("rip": its flags done before the place; spots rip-local + RO).
+	"louie": [18, HOSPITAL_SCRIPT.HO + Vector3(-20.0, 12.6, 22.0), -PI * .5, "The hospital: the roof, following Doctor Louie", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk", "hosp_ladder", "hosp_records", "hosp_bookcase", "hosp_third", "hosp_items", "lab_open", "hosp_lab_clear", "hosp_story", "hosp_lucky_dead", "hosp_roof", "hosp_louie", "hosp_louie_talk"]}],
+	"ripdoor": [18, HOSPITAL_SCRIPT.HO + Vector3(-80.0, 12.6, 28.0), -PI * .5, "The hospital: Doctor Louie's door open", {"hosp": ["hosp_talked", "hosp_inside", "hosp_upstairs", "hosp_berido", "hosp_berido_talk", "hosp_ladder", "hosp_records", "hosp_bookcase", "hosp_third", "hosp_items", "lab_open", "hosp_lab_clear", "hosp_story", "hosp_lucky_dead", "hosp_roof", "hosp_louie", "hosp_louie_talk", "hosp_hall", "hosp_ripdoor"]}],
+	"riproom": [19, RIP_SCRIPT.RO + RIP_SCRIPT.SPAWN, PI, "The Rip Room: the houses", {"fresh": true, "rip": []}],
+	"ripstack": [19, RIP_SCRIPT.RO + Vector3(-2.0, 0.0, 35.4), PI, "The Rip Room: the houses stacked to the gallery", {"rip": []}],
+	"ripgallery": [19, RIP_SCRIPT.RO + Vector3(0.0, 17.0, 57.0), PI, "The Rip Room: the gallery, the first stair", {"rip": []}],
+	"rip2": [19, RIP_SCRIPT.RO + Vector3(0.0, 31.0, 93.0), PI, "The Rip Room: the yellow rooms", {"rip": ["rip_f2"]}],
+	"ripkey": [19, RIP_SCRIPT.RO + Vector3(-23.0, 46.0, 121.0), -PI * .5, "The Rip Room: the yellow rooms, by the key", {"rip": ["rip_f2"]}],
+	"riphall": [19, RIP_SCRIPT.RO + Vector3(0.0, 51.0, 156.4), -PI * .5, "The Rip Room: the hallway of doors, the key in hand", {"rip": ["rip_f2", "rip_key", "rip_hall"]}],
+	"rip3": [19, RIP_SCRIPT.RO + Vector3(0.0, 62.0, 191.0), PI, "The Rip Room: the ballroom", {"rip": ["rip_f2", "rip_key", "rip_hall", "rip_door", "rip_f3"]}],
+	"ripmez": [19, RIP_SCRIPT.RO + Vector3(4.0, 65.6, 236.0), PI, "The Rip Room: the ballroom, below its gallery", {"rip": ["rip_f2", "rip_key", "rip_hall", "rip_door", "rip_f3", "rip_ball"]}],
+	"rip4": [19, RIP_SCRIPT.RO + Vector3(0.0, 84.0, 275.0), PI, "The Rip Room: the pastel rooms", {"rip": ["rip_f2", "rip_key", "rip_hall", "rip_door", "rip_f3", "rip_ball", "rip_f4"]}],
+	"ripdive": [19, RIP_SCRIPT.RO + Vector3(-9.0, 84.0, 325.0), PI, "The Rip Room: the pool and the diving tower", {"rip": ["rip_f2", "rip_key", "rip_hall", "rip_door", "rip_f3", "rip_ball", "rip_f4", "rip_watch"]}],
+	"rip5": [19, RIP_SCRIPT.RO + Vector3(10.0, 100.0, 357.0), PI, "The Rip Room: the atrium", {"rip": ["rip_f2", "rip_key", "rip_hall", "rip_door", "rip_f3", "rip_ball", "rip_f4", "rip_watch", "rip_f5"]}],
+	"riptop": [19, RIP_SCRIPT.RO + Vector3(4.0, 116.8, 396.6), 0.0, "The Rip Room: the atrium's top, the door", {"rip": ["rip_f2", "rip_key", "rip_hall", "rip_door", "rip_f3", "rip_ball", "rip_f4", "rip_watch", "rip_f5"]}],
 }
 ## 0.55: the rear gate's fight, in order (JUMPS "heavy"; `_heavy_now`).
 const HEAVY_STEPS := ["", "down", "open", "out"]
@@ -3002,7 +3516,11 @@ func debug_complete() -> Vector3:
 			start_hospital()
 		18:
 			hospital.debug_finish(self)
-			_win_hospital()
+			_leave_hospital()
+			start_riproom()
+		19:
+			riproom.debug_finish(self)
+			_win_riproom()
 	print("INTERIOR_COOP_DEBUG complete %d -> %d" % [from,stage])
 	return _stage_spot(stage)
 
@@ -3027,17 +3545,68 @@ func _stage_spot(which: int) -> Vector3:
 		16: return Street.ORIGIN+Vector3(44.0,0,605.0)
 		17: return Street.ORIGIN+Vector3(52.0,0,730.0)
 		18: return Street.ORIGIN+HOSPITAL_SCRIPT.HO+Vector3(0,0,-15.0)
+		19: return Street.ORIGIN+RIP_SCRIPT.RO+RIP_SCRIPT.SPAWN
 	return Vector3.INF
 
 ## Forward to `place` (a JUMPS key, or a stage number 0-15: the place it begins at): every objective on the way
 ## completed in turn, what is behind the spot cleared (`_clear_behind`) and settled as play would leave it (`_settle`),
 ## then the squad stood there. Returns [world spot, yaw] or [] with the reason in `debug_note`.
 var debug_note := ""
+## 0.75: a debug jump builds the place round where the squad is put, behind its loading: everything it makes is made
+## where it belongs (the spawn director's rule is for play; the jump's own spot is not where the squad stood).
+## 0.78: a jump across chapters made from the debug menu (or a rewind's replay), one stage a frame behind the jump
+## screen on every game. Before 0.78 the whole chain ran in one frame: from the Rip Room a jump back (or any map jump
+## that has to rebuild) replayed all nineteen stages at once (the school, Outer Street, the hospital and the Rip Room
+## built back to back) and the window stopped answering for 10-17 s: "the game just freezes and breaks". The host's
+## tick waits while it steps (`stepping`); `jumped` when it is done.
+signal jumped
+var stepping := false
+func debug_jump_stepped(id: int, place: String, claimed := false) -> void:
+	if stepping and not claimed: return
+	stepping = true
+	var was := _exact_spawn
+	_exact_spawn = true
+	var target := int(JUMPS[place][0])
+	var from := stage
+	var title := str(JUMPS[place][3])
+	session.jump_screen.rpc(title, "Stage %d of %d" % [stage, target], 0.0)
+	# (Two frames for the screen to be drawn before the first stage is built.)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var guard := 0
+	while stage<target and guard<24 and is_inside_tree():
+		var t := Time.get_ticks_usec()
+		var at := stage
+		debug_complete()
+		guard += 1
+		print("INTERIOR_COOP_STEP %d -> %d  %.0f ms" % [at, stage, (Time.get_ticks_usec()-t)/1000.0])
+		session.jump_screen.rpc(title, "Stage %d of %d" % [stage, target], float(stage-from)/float(maxi(1,target-from)))
+		await get_tree().process_frame
+	if not is_inside_tree():
+		stepping = false
+		return
+	var t2 := Time.get_ticks_usec()
+	var r := _debug_jump(place)
+	print("INTERIOR_COOP_STEP settle %s  %.0f ms" % [place, (Time.get_ticks_usec()-t2)/1000.0])
+	_exact_spawn = was
+	stepping = false
+	if not r.is_empty(): session.debug_move_squad(r[0],float(r[1]),true,id)
+	session.jump_screen_done.rpc()
+	session.personal(id,debug_note)
+	jumped.emit()
+
 func debug_jump(place: String) -> Array:
+	var was := _exact_spawn
+	_exact_spawn = true
+	var out := _debug_jump(place)
+	_exact_spawn = was
+	return out
+
+func _debug_jump(place: String) -> Array:
 	place = place.strip_edges().to_lower()
 	if place.is_valid_int(): place = stage_place(int(place))
 	if not JUMPS.has(place):
-		debug_note = "Unknown place '%s'. Places: %s, or a stage 0-15." % [place,", ".join(JUMPS.keys())]
+		debug_note = "Unknown place '%s'. Places: %s, or a stage 0-19." % [place,", ".join(JUMPS.keys())]
 		return []
 	var why := jump_blocked(place)
 	if why!="":
@@ -3062,22 +3631,124 @@ func debug_jump(place: String) -> Array:
 	print("INTERIOR_COOP_DEBUG jump %s -> stage %d" % [place,stage])
 	return [spot,yaw]
 
-## 0.55: why the squad cannot jump to `place` now ("" when it can). The run goes forward only: a place at an earlier
-## stage is behind it, and so is one earlier in this stage's own order where that order is kept (the board up, the
-## rear gate's fight further on).
+## 0.55: why the squad cannot jump to `place` now ("" when it can). 0.71: jumps go back as well as forward, so only an
+## unknown place is refused here; `jump_way` says how a jump is made.
 func jump_blocked(place: String) -> String:
 	if not JUMPS.has(place): return "Unknown place '%s'." % place
-	if stage>=OVER: return "The run is over (stage %d). Leave and host again to start over." % stage
-	var target := int(JUMPS[place][0])
-	var how: Dictionary = JUMPS[place][4]
-	var back := "Jumps only go forward (now at stage %d). Leave and host again to start over." % stage
-	if target<stage: return back
-	if target>stage: return ""
-	if place=="board" and int(flags.get("lockup",0))>=4: return back
-	if stage==15:
-		var now := _heavy_now()
-		if now>=3 or HEAVY_STEPS.find(str(how.get("heavy","")))<now: return back
 	return ""
+
+## 0.71: how a jump to `place` is made now: "forward" (in place: everything on the way finished as play does), "boss"
+## (back, in place: the boss fought there revived, Heavy-arm's or Doctor Lucky's), or "rebuild" (back: the world is
+## built again from the start on every game and the run jumps forward to the place; what a run has put away behind it
+## cannot be put back where it stood). A place is behind the run when its stage is, or when the run has already done a
+## step of its stage that the place comes before (the board, Heavy-arm's fight, Outer Street's and the hospital's steps,
+## PILCST's floors, the road's gate, out of the mart's back).
+func jump_way(place: String) -> String:
+	if not JUMPS.has(place): return ""
+	var target := int(JUMPS[place][0])
+	if stage>=OVER: return "rebuild"
+	if target>stage: return "forward"
+	if target==stage and not _past_within(place): return "forward"
+	if target==15 and stage==15 and _heavy_now()<3: return "boss"
+	if target==HOSPITAL and stage==HOSPITAL and place=="lucky" and bool(flags.get("hosp_lucky_dead",false)): return "boss"
+	return "rebuild"
+
+## Is the run already past `place`, inside the place's own stage (its stage is now)?
+func _past_within(place: String) -> bool:
+	var how: Dictionary = JUMPS[place][4]
+	match int(JUMPS[place][0]):
+		4: return place=="storeroad" and bool(flags.get("road_shut",false))
+		7: return (place=="jonna" and int(flags.get("lockup",0))>0) or (place=="board" and int(flags.get("lockup",0))>=5)
+		8: return place=="backdoor" and cleaned
+		10: return _floors_reached()>int(how.get("floors",0))+1
+		15: return HEAVY_STEPS.find(str(how.get("heavy","")))<_heavy_now() or _heavy_now()>=3
+		16, 17: return _done_count(OUTER_STREET.STEPS)>(how.get("outer",[]) as Array).size() and int(JUMPS[place][0])==16
+		HOSPITAL: return _done_count(HOSPITAL_SCRIPT.STEPS)>(how.get("hosp",[]) as Array).size()
+		RIPROOM: return _done_count(RIP_SCRIPT.STEPS)>(how.get("rip",[]) as Array).size()
+	return false
+
+## Is `place` ahead of the run inside its stage (a step it stands after not done yet)?
+func _ahead_within(place: String) -> bool:
+	var how: Dictionary = JUMPS[place][4]
+	for k in how.get("outer",[]) + how.get("hosp",[]) + how.get("rip",[]):
+		if not bool(flags.get(k,false)): return true
+	if how.has("floors") and _floors_reached()<int(how.floors)+1: return true
+	if HEAVY_STEPS.find(str(how.get("heavy","")))>_heavy_now(): return true
+	if bool(how.get("outback",false)) and not bool(flags.get("alley",false)): return true
+	if place=="board" and int(flags.get("lockup",0))<4: return true
+	return false
+
+func _floors_reached() -> int:
+	var n := 0
+	for f in SCHOOL.FLOORS:
+		if bool(flags.get("floor%d"%f,false)): n += 1
+	return n
+
+func _done_count(steps: Array) -> int:
+	var n := 0
+	for st: Array in steps:
+		if bool(flags.get(st[0],false)): n += 1
+	return n
+
+## 0.71: the furthest mission point the run has reached now (a JUMPS key): the last place of this stage that is not
+## ahead of it. A map jump that has to rebuild the world comes back to it, so the mission stays where it is.
+func current_point() -> String:
+	if stage>=OVER: return "riptop"
+	var best := ""
+	for k: String in JUMPS:
+		if int(JUMPS[k][0])!=stage: continue
+		if best=="" or not _ahead_within(k): best = k
+	return best if best!="" else stage_place(stage)
+
+## 0.71: the bosses as the run has them now ("none": not met yet; "alive"; "dead"), carried over a map jump's rebuild
+## so a map jump never brings back one that was killed (or kills one still alive).
+func boss_states() -> Dictionary:
+	var out := {"heavy": "none", "lucky": "none"}
+	if escape!=null and escape.fight!=null:
+		var st := str(escape.fight.state)
+		out.heavy = "dead" if st=="dead" or flags.has("heavy_key") else ("none" if st=="none" else "alive")
+	if bool(flags.get("pilcst_out",false)) or (stage>=16 and stage<OVER) or stage==WON: out.heavy = "dead"
+	if hospital!=null:
+		var ls: Array = hospital.lucky_status()
+		out.lucky = "dead" if str(ls[0])=="dead" or bool(flags.get("hosp_lucky_dead",false)) else ("none" if str(ls[0])=="none" else "alive")
+	return out
+
+## 0.71 (host, after a map jump's rebuild): each boss as he was before it.
+func keep_bosses(was: Dictionary) -> void:
+	if escape!=null and escape.fight!=null and stage==15 and not bool(flags.get("pilcst_out",false)):
+		var f = escape.fight
+		if str(was.get("heavy",""))=="dead" and f.state!="dead": f.debug_down()
+		elif str(was.get("heavy",""))=="alive" and f.state=="dead": f.debug_revive()
+	if hospital!=null and stage==HOSPITAL:
+		var dead: bool = str(hospital.lucky_status()[0])=="dead"
+		if str(was.get("lucky",""))=="dead" and not dead: hospital.debug_lucky(self,"kill")
+		elif str(was.get("lucky",""))=="alive" and dead: hospital.debug_lucky(self,"revive")
+
+## 0.71 (host): back in place to `place` in a boss's stage: the boss revived (his fight as the squad first meets it),
+## then the place settled as a forward jump settles it. [world spot, yaw] or [] (reason in `debug_note`).
+func _boss_back(place: String) -> Array:
+	if int(JUMPS[place][0])==15:
+		escape.fight.debug_revive()
+		flags.pilcst_out = false
+	else:
+		hospital.debug_lucky(self,"revive")
+	var spec: Array = JUMPS[place]
+	var how: Dictionary = spec[4]
+	var spot: Vector3 = Street.ORIGIN+(spec[1] as Vector3)
+	_clear_behind(spot-Street.ORIGIN,bool(how.get("fresh",false)))
+	_settle(place,how)
+	var g := ground(spot)
+	if g.is_finite(): spot = g
+	if escape!=null and stage>=13 and stage<OVER: escape.debug_place(spot,float(spec[2]))
+	debug_note = "Back to stage %d: %s (the boss revived)" % [stage,str(spec[3])]
+	print("INTERIOR_COOP_DEBUG back %s -> stage %d (boss revived)" % [place,stage])
+	return [spot,float(spec[2])]
+
+## 0.71: where a teleport place's chapter is played from, for the Missions page (a group of `places`).
+const PLACE_CHAPTER := {"The canal and Dodong's warren": "dodong", "Old Salmonan and Store Road": "storeroad",
+	"Olivar Family Mart": "siege", "The backstreets": "backstreets", "PILCST: grounds to the third floor": "lobby",
+	"PILCST: fourth and fifth floors": "floor4", "PILCST: the field and the rear gate": "field", "Outer Street": "outerstreet",
+	"Davao Central Laboratory": "hospital", "The Rip Room": "riproom", "The town (where the run starts)": "dodong"}
 
 ## 0.55: how far the rear gate's fight has gone (HEAVY_STEPS): him up, him down, the gate open, out through it.
 func _heavy_now() -> int:
@@ -3198,11 +3869,21 @@ func _settle(place: String, how: Dictionary) -> void:
 		outer_street.debug_settle(self,how.get("outer",[]))
 	if stage==HOSPITAL:
 		flags.bridge_out = true
+		flags.bridge_gate = true
 		flags.board = false
 		flags.hosp_built = true
 		build_hospital()
 		hospital.debug_settle(self,how.get("hosp",[]))
 		for zid: String in how.get("zones",[]): hospital._zones_done[zid] = true
+	if stage==RIPROOM:
+		flags.bridge_out = true
+		flags.bridge_gate = true
+		flags.hosp_built = true
+		flags.rip_out = true
+		flags.rip_built = true
+		flags.board = false
+		build_riproom()
+		riproom.debug_settle(self,how.get("rip",[]))
 	if stage==17 and outer_street!=null:
 		for st: Array in OUTER_STREET.STEPS: flags[st[0]] = true
 		outer_street.debug_finish(self)
@@ -3284,6 +3965,10 @@ static func places() -> Array:
 	var field := "PILCST: the field and the rear gate"
 	var outer := "Outer Street"
 	var town := "The town (where the run starts)"
+	var hosp := "Davao Central Laboratory"
+	var ho: Vector3 = o + HOSPITAL_SCRIPT.HO
+	var rip := "The Rip Room"
+	var ro: Vector3 = o + RIP_SCRIPT.RO
 	_place_list = [
 		["bridge", "Canal bridge", canal, C.at(-.5, C.FLOOR, C.BRIDGE_Z - 1.6), 0.0],
 		["farbank", "Far bank lane", canal, C.at(C.LANE_U, C.FLOOR, 38.0), 0.0],
@@ -3360,6 +4045,28 @@ static func places() -> Array:
 		["outerfuneral", "The funeral parlor", outer, o + Vector3(91.3, .15, 783.0), 0.0],
 		["outerbridge", "The bridge", outer, o + Vector3(94.0, 2.0, 820.0), PI],
 		["outerbridgefar", "The bridge's far end", outer, o + Vector3(94.0, 2.0, 1050.0), PI],
+		["outerfarbank", "The far bank", outer, o + Vector3(94.1, 2.0, 1074.0), PI],
+		# 0.71: the hospital (built early when the run is not there yet, as the college is woken early).
+		["hospout", "Outside", hosp, ho + Vector3(0, 0, -15.0), PI],
+		["hosplobby", "The lobby", hosp, ho + Vector3(0, 0, 5.0), PI],
+		["hospstairs", "Back stairwell", hosp, ho + Vector3(-18.5, 0, 33.0), PI],
+		["hosp2f", "Second floor", hosp, ho + Vector3(-12.0, 4.2, 23.3), -PI * .5],
+		["hosptheatre", "Doctor Berido", hosp, ho + Vector3(12.6, 4.2, 32.7), -PI * .5],
+		["hospkitchen", "Kitchen ladder", hosp, ho + Vector3(-21.0, 4.2, 17.5), PI],
+		["hosprecords", "Records room", hosp, ho + Vector3(-6.0, 4.2, 28.6), PI],
+		["hosp3f", "Third floor", hosp, ho + Vector3(-7.0, 8.4, 30.0), PI],
+		["hosplabdoor", "Lab door", hosp, ho + Vector3(-2.0, 8.4, 24.0), -PI * .5],
+		["hosplab", "The laboratory", hosp, ho + Vector3(8.0, 8.4, 20.0), 0.0],
+		["hosproof", "The roof", hosp, ho + Vector3(14.0, 16.2, 30.0), PI],
+		["hosphall", "Doctor Louie's hallway", hosp, ho + Vector3(-50.0, 12.6, 28.0), -PI * .5],
+		["riphouses", "The houses", rip, ro + Vector3(0.0, 0.0, 6.0), PI],
+		["ripgal", "The gallery", rip, ro + Vector3(0.0, 17.0, 57.0), PI],
+		["ripyellow", "The yellow rooms", rip, ro + Vector3(0.0, 31.0, 93.0), PI],
+		["ripdoors", "The hallway of doors", rip, ro + Vector3(0.0, 51.0, 156.4), -PI * .5],
+		["ripball", "The ballroom", rip, ro + Vector3(0.0, 62.0, 191.0), PI],
+		["rippastel", "The pastel rooms", rip, ro + Vector3(0.0, 84.0, 275.0), PI],
+		["rippool", "The pool", rip, ro + Vector3(-1.0, 84.0, 310.0), PI],
+		["ripatrium", "The atrium", rip, ro + Vector3(10.0, 100.0, 357.0), PI],
 		["home", "Living room", town, Vector3.INF, 0.0],
 		["courtyard", "Courtyard", town, Vector3(10.0, -2.75, 4.0), 0.0],
 		["street", "Street", town, Vector3(18.9, -2.75, 6.0), 0.0],
@@ -3393,6 +4100,9 @@ func place_closed(key: String) -> String:
 	var pl := _place(key)
 	if pl.is_empty(): return "Unknown place '%s'." % key
 	var at := _place_at(pl)
+	# (0.71: the rice fields and the Nichols property are never part of the squad game: session.drop_far_places.)
+	if str(pl[0]) in ["nicholsgate","nicholsfoyer","nicholsup","parlour","cellar","tunnel"] and session.main.get_node_or_null("Balcony/Neighbourhood/Nichols property")==null:
+		return "not in the squad game"
 	for keeps: Array in kept:
 		if not _in_keeps(keeps,at,2.0): return "put away behind the run"
 	return ""
@@ -3403,9 +4113,20 @@ func debug_go(id: int, key: String, alone: bool) -> String:
 	var pl := _place(key)
 	if pl.is_empty(): return "Unknown place '%s' (places lists them)." % key
 	var why := place_closed(key)
+	if why=="put away behind the run":
+		# 0.71: a map jump back into a place the run has put away: the world is built again with nothing put away,
+		# the mission where it is now (`current_point`) and every boss as he is (a map jump never revives one).
+		session.rewind(current_point(),["go %s%s" % [key," me" if alone else ""]],id,true,boss_states())
+		return "%s: rebuilding the world (the mission stays at stage %d)..." % [pl[1],stage]
 	if why!="": return "%s: %s." % [pl[1],why]
 	var at := _place_at(pl)
 	var l := at-Street.ORIGIN
+	if str(pl[2])=="Davao Central Laboratory" and hospital==null:
+		flags.hosp_built = true
+		build_hospital()
+	if str(pl[2])=="The Rip Room" and riproom==null:
+		flags.rip_built = true
+		build_riproom()
 	if l.z>=600.0 and outer_street==null: build_outer_street()
 	if l.z>79.5 and l.x>-20.0 and l.x<120.0 and absf(l.y)<40.0 and not ahead_awake:
 		flags.woken = true
@@ -3444,7 +4165,8 @@ func squad_spots(at: Vector3, yaw: float, n: int) -> Array:
 	return out
 
 ## The debug command line (scripts/debug_menu.gd, Co-op), run on the host for squad member `id`. Returns the reply.
-func debug_command(id: int, line: String) -> String:
+func debug_command(id: int, line: String, stepped := false) -> String:
+	if stepping: return "A jump is under way."
 	var words := line.strip_edges().split(" ",false)
 	if words.is_empty(): return ""
 	var cmd := words[0].to_lower()
@@ -3452,13 +4174,22 @@ func debug_command(id: int, line: String) -> String:
 	var p: Dictionary = session.team[id]
 	match cmd:
 		"help","?":
-			return "complete | jump <place|0-17> | go <place> [me] | squad | places | stage | spawn [n] | kill | heal | kits [n] [squad] | god on/off | give <weapon> | ammo | bots [n] | tp <x> <y> <z> | where | boss <charge|throw|roar|hp n|kill>"
+			return "complete | back | restart | jump <place|0-19> | go <place> [me] | squad | places | stage | point | spawn [n] | berserker | kill | heal | kits [n] [squad] | god on/off | give <weapon> | ammo | bots [n] | tp <x> <y> <z> | where | boss <heavy|lucky> <revive|kill|hp 0-100|freeze|charge|throw|roar|leap|wall|scream>"
 		"places":
 			var jumps: Array = []
 			for k: String in JUMPS: jumps.append("%s (%d)" % [k,int(JUMPS[k][0])])
 			var spots: Array = []
 			for pl: Array in places(): spots.append(str(pl[0]))
 			return "jump (the run moves on): %s\ngo (only the squad moves): %s" % [", ".join(jumps),", ".join(spots)]
+		"back","previous","prev":
+			# 0.71: the mission before this one, from where it begins (a rewind: the world built again).
+			if stage<=0: return "Already at the first mission."
+			return debug_command(id,"jump "+stage_place(mini(stage,OVER-1)-1 if stage<OVER else RIPROOM))
+		"restart","again":
+			# 0.71: this mission again from where it begins.
+			return debug_command(id,"jump "+stage_place(mini(stage,RIPROOM)))
+		"point":
+			return "The run's furthest point: %s (stage %d); bosses %s" % [current_point(),stage,str(boss_states())]
 		"complete","done","next":
 			# (0.55: the next stage from where it begins, everything behind settled: the same as a jump there.)
 			var from := stage
@@ -3473,7 +4204,27 @@ func debug_command(id: int, line: String) -> String:
 					session.debug_move_squad(g if g.is_finite() else r_at,PI,true,id)
 			return "Objective %d done -> %d: %s" % [from,stage,OBJECTIVES[mini(stage,OBJECTIVES.size()-1)]]
 		"jump","goto":
-			var r := debug_jump(arg)
+			# 0.71: back as well as forward (`jump_way`).
+			var place := arg.strip_edges()
+			if place.is_valid_int(): place = stage_place(clampi(int(place),0,RIPROOM))
+			if not JUMPS.has(place): return "Unknown place '%s'. Places: %s, or a stage 0-19." % [place,", ".join(JUMPS.keys())]
+			match jump_way(place):
+				"rebuild":
+					session.rewind(place,[],id,false,{})
+					return "Back to %s: rebuilding the world..." % place
+				"boss":
+					var b := _boss_back(place)
+					if b.is_empty(): return debug_note
+					session.debug_move_squad(b[0],float(b[1]),true,id)
+					return debug_note
+			# 0.78: across chapters, from the menu: a stage a frame behind the jump screen.
+			if stepped and int(JUMPS[place][0])-stage>=2:
+				# Under way from now (it starts next frame): a caller that waits on `jumped` sees it, and a command
+				# sent meanwhile is refused instead of running in the middle of it.
+				stepping = true
+				debug_jump_stepped.call_deferred(id,place,true)
+				return "Jumping to %s..." % str(JUMPS[place][3])
+			var r := debug_jump(place)
 			if r.is_empty(): return debug_note
 			session.debug_move_squad(r[0],float(r[1]),true,id)
 			return debug_note
@@ -3486,17 +4237,50 @@ func debug_command(id: int, line: String) -> String:
 		"stage":
 			return "Stage %d: %s" % [stage,objective()]
 		"boss":
-			# 0.53: Heavy-arm, at the rear gate (stage 15, or from the blast on).
-			if escape==null or escape.fight==null or stage<14: return "Heavy-arm is at PILCST's rear gate (jump heavyarm)."
+			# 0.53: Heavy-arm, at the rear gate. 0.71: either boss, `boss <heavy|lucky> <what>` (`boss <what>`: the one in
+			# this chapter); killing is offscreen with everything his death sets off; reviving puts his fight back.
+			var who := arg
+			var rest: Array = Array(words.slice(2))
+			if not who in ["heavy","heavyarm","lucky","doctor"]:
+				who = "lucky" if stage>=HOSPITAL else "heavy"
+				rest = Array(words.slice(1))
+			var what: String = str(rest[0]).to_lower() if not rest.is_empty() else "status"
+			var value: float = clampf(float(rest[1])/100.0,0.0,1.0) if rest.size()>1 and str(rest[1]).is_valid_float() else 1.0
+			if who in ["lucky","doctor"]:
+				if hospital==null or stage!=HOSPITAL: return "Doctor Lucky is in the hospital's laboratory (jump lucky)."
+				if what=="status":
+					var ls: Array = hospital.lucky_status()
+					return "Doctor Lucky: %s, %.0f of %.0f HP%s." % [ls[0],ls[1],ls[2]," (frozen)" if ls[3] else ""]
+				return hospital.debug_lucky(self,what,value)
+			if escape==null or escape.fight==null or stage<14 or stage>15: return "Heavy-arm is at PILCST's rear gate (jump heavyarm)."
 			var f = escape.fight
-			if arg=="kill":
-				f.debug_finish()
-				return "Heavy-arm down; the key taken, the rear gate open."
-			if arg=="hp" and words.size()>2 and words[2].is_valid_float():
-				f.hp = clampf(float(words[2]),1.0,f.max_hp)
-				return "Heavy-arm at %.0f of %.0f." % [f.hp,f.max_hp]
-			if arg in ["charge","throw","roar"]: return f.debug_force(arg)
-			return "Heavy-arm: %s, %.0f of %.0f." % [f.state,f.hp,f.max_hp]
+			match what:
+				"kill":
+					if f.state=="dead": return "Heavy-arm is already dead."
+					f.debug_down()
+					return "Heavy-arm is dead: his key lies where he fell."
+				"finish":
+					f.debug_finish()
+					return "Heavy-arm down; the key taken, the rear gate open."
+				"revive": return f.debug_revive()
+				"hp": return f.debug_health(value)
+				"freeze":
+					f.frozen = not f.frozen
+					return "Heavy-arm frozen: he stands still." if f.frozen else "Heavy-arm moves again."
+				"charge","throw","roar":
+					f.frozen = false
+					return f.debug_force(what)
+			return "Heavy-arm: %s, %.0f of %.0f HP%s." % [f.state,f.hp,f.max_hp," (frozen)" if f.frozen else ""]
+		"berserker":
+			# 0.74: one of the Rip Room's Berserkers 8 m ahead of whoever asked (anywhere: for a look at it).
+			if berserk==null:
+				BERSERK_SCRIPT.add_clips()
+				berserk = BERSERK_SCRIPT.new(self)
+			var yaw := float(p.yaw)
+			var at := ground(p.pos+Vector3(-sin(yaw),0,-cos(yaw))*8.0+Vector3.UP*.8)
+			if not at.is_finite(): at = ground(p.pos+Vector3.UP*.8)
+			var bz = spawn_exact(at,false,false,BERSERKER)
+			return "A Berserker." if bz!=null else "No room for one there."
 		"spawn":
 			var n := clampi(int(arg) if arg.is_valid_int() else 1,1,30)
 			var made := 0

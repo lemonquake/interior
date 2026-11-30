@@ -156,6 +156,10 @@ var horde_at := Vector3.INF
 var horde_boss := Vector3.ZERO
 var horde_until := 0.0
 var _released := false
+## 0.71 (debug): `frozen` keeps him standing where he is, doing nothing (the Bosses page). `heavy_life` (a flag) counts
+## his debug revivals: every peer drops its copy of his old body when it changes (`render`).
+var frozen := false
+var _life_seen := 0
 
 func setup(owner_mission) -> void:
 	mission = owner_mission
@@ -184,79 +188,92 @@ func build() -> void:
 	lid.albedo_color = Color(.3, .29, .27)
 	lid.metallic = .6
 	lid.roughness = .45
+	_drum_paint = [paint, band, lid]
 	for i in BARRELS.size():
-		var at: Vector3 = BARRELS[i]
-		var g: Vector3 = mission.ground(w(at))
-		var base: Vector3 = (g - Street.ORIGIN) if g.is_finite() else at
-		var body := StaticBody3D.new()
-		body.name = "Drum %d" % i
-		body.collision_layer = 2
-		body.collision_mask = 0
-		body.position = base + Vector3.UP * .44
-		body.rotation.y = float(i) * 1.7
-		body.set_meta("zombie", self)
-		body.set_meta("barrel", i)
-		body.set_meta("bone", "drum")
-		var shape := CollisionShape3D.new()
-		var cyl := CylinderShape3D.new()
-		cyl.radius = .3
-		cyl.height = .88
-		shape.shape = cyl
-		body.add_child(shape)
-		var drum := MeshInstance3D.new()
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = .29
-		mesh.bottom_radius = .29
-		mesh.height = .88
-		mesh.radial_segments = 20
-		drum.mesh = mesh
-		drum.material_override = paint
-		drum.layers = 1 | 2
-		body.add_child(drum)
-		for y in [-.3, 0.0, .3]:
-			var ring := MeshInstance3D.new()
-			var ring_mesh := CylinderMesh.new()
-			ring_mesh.top_radius = .3
-			ring_mesh.bottom_radius = .3
-			ring_mesh.height = .03
-			ring_mesh.radial_segments = 20
-			ring.mesh = ring_mesh
-			ring.material_override = band
-			ring.position.y = y
-			ring.layers = 1 | 2
-			body.add_child(ring)
-		var top := MeshInstance3D.new()
-		var top_mesh := CylinderMesh.new()
-		top_mesh.top_radius = .27
-		top_mesh.bottom_radius = .27
-		top_mesh.height = .01
-		top.mesh = top_mesh
-		top.material_override = lid
-		top.position.y = .445
-		top.layers = 1 | 2
-		body.add_child(top)
-		var word := Label3D.new()
-		word.text = "GASOLINA\nPILCST GENSET"
-		word.font_size = 30
-		word.pixel_size = .0032
-		word.modulate = Color(.86, .82, .7)
-		word.outline_size = 0
-		word.position = Vector3(0, .1, .296)
-		word.visibility_range_end = 18.0
-		word.layers = 1 | 2
-		body.add_child(word)
-		var warn := Label3D.new()
-		warn.text = "HUWAG MANIGARILYO"
-		warn.font_size = 22
-		warn.pixel_size = .0032
-		warn.modulate = Color(.9, .78, .2)
-		warn.position = Vector3(0, -.13, .296)
-		warn.visibility_range_end = 14.0
-		warn.layers = 1 | 2
-		body.add_child(warn)
-		_root.add_child(body)
-		barrels.append(body)
+		barrels.append(null)
 		_barrel_hp.append(BARREL_HP)
+		_make_drum(i)
+
+## 0.71: the paint, band and lid every drum shares (`build`), kept for a drum built again after a debug revive.
+var _drum_paint: Array = []
+
+## One drum `i` where it stands (every peer): its body, paint, bands, lid and stencils.
+func _make_drum(i: int) -> void:
+	var paint: StandardMaterial3D = _drum_paint[0]
+	var band: StandardMaterial3D = _drum_paint[1]
+	var lid: StandardMaterial3D = _drum_paint[2]
+	var at: Vector3 = BARRELS[i]
+	var g: Vector3 = mission.ground(w(at))
+	var base: Vector3 = (g - Street.ORIGIN) if g.is_finite() else at
+	var body := StaticBody3D.new()
+	body.name = "Drum %d" % i
+	body.collision_layer = 2
+	body.collision_mask = 0
+	body.position = base + Vector3.UP * .44
+	body.rotation.y = float(i) * 1.7
+	body.set_meta("zombie", self)
+	body.set_meta("barrel", i)
+	body.set_meta("bone", "drum")
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = .3
+	cyl.height = .88
+	shape.shape = cyl
+	body.add_child(shape)
+	var drum := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = .29
+	mesh.bottom_radius = .29
+	mesh.height = .88
+	mesh.radial_segments = 20
+	drum.mesh = mesh
+	drum.material_override = paint
+	drum.layers = 1 | 2
+	body.add_child(drum)
+	for y in [-.3, 0.0, .3]:
+		var ring := MeshInstance3D.new()
+		var ring_mesh := CylinderMesh.new()
+		ring_mesh.top_radius = .3
+		ring_mesh.bottom_radius = .3
+		ring_mesh.height = .03
+		ring_mesh.radial_segments = 20
+		ring.mesh = ring_mesh
+		ring.material_override = band
+		ring.position.y = y
+		ring.layers = 1 | 2
+		body.add_child(ring)
+	var top := MeshInstance3D.new()
+	var top_mesh := CylinderMesh.new()
+	top_mesh.top_radius = .27
+	top_mesh.bottom_radius = .27
+	top_mesh.height = .01
+	top.mesh = top_mesh
+	top.material_override = lid
+	top.position.y = .445
+	top.layers = 1 | 2
+	body.add_child(top)
+	var word := Label3D.new()
+	word.text = "GASOLINE\nPILCST GENSET"
+	word.font_size = 30
+	word.pixel_size = .0032
+	word.modulate = Color(.86, .82, .7)
+	word.outline_size = 0
+	word.position = Vector3(0, .1, .296)
+	word.visibility_range_end = 18.0
+	word.layers = 1 | 2
+	body.add_child(word)
+	var warn := Label3D.new()
+	warn.text = "NO SMOKING"
+	warn.font_size = 22
+	warn.pixel_size = .0032
+	warn.modulate = Color(.9, .78, .2)
+	warn.position = Vector3(0, -.13, .296)
+	warn.visibility_range_end = 14.0
+	warn.layers = 1 | 2
+	body.add_child(warn)
+	_root.add_child(body)
+	barrels[i] = body
+	_barrel_hp[i] = BARREL_HP
 
 ## A round into a drum (from this peer's own gun): the host counts it; enough and it goes up.
 func shot(body: Node, _point: Vector3, _dir: Vector3, damage: float, _knock: float, _weapon: String, _tear := -1.0) -> void:
@@ -362,7 +379,8 @@ func tick(delta: float, living: Array) -> void:
 			_queue.remove_at(i)
 			explode(int(q[1]), int(q[2]))
 	_rocks_tick()
-	if boss == null or not is_instance_valid(boss) or state == "dead" or living.is_empty():
+	if boss == null or not is_instance_valid(boss) or state == "dead" or living.is_empty() or frozen:
+		if frozen and boss != null and is_instance_valid(boss) and state != "dead": _stand_still()
 		_publish()
 		return
 	state_time += delta
@@ -502,7 +520,8 @@ func _fight(delta: float) -> void:
 	special_wait -= delta
 	roar_wait -= delta
 	if d < 3.0 and melee_wait <= 0.0:
-		_melee_kind = "boss_slam" if _melee_kind == "boss_sweep" else "boss_sweep"
+		# 0.78: five blows, never the same twice running (heavy_* from tools/blender/human/attack_clips.py).
+		_melee_kind = boss.pick_clip(MELEE.keys().filter(func(k): return k != _melee_kind), "boss_sweep") if boss.has_method("pick_clip") else ("boss_slam" if _melee_kind == "boss_sweep" else "boss_sweep")
 		_melee_hit = false
 		_go("melee")
 		return
@@ -639,7 +658,8 @@ func _charge(delta: float) -> void:
 	if walled or out.x < FIELD_LO.x or out.x > FIELD_HI.x or out.z < FIELD_LO.z or out.z > FIELD_HI.z:
 		_crash = true
 		_daze(2.6, false)
-		print("INTERIOR_COOP_HEAVY crashed")
+		var hit_by: KinematicCollision3D = boss.get_last_slide_collision()
+		print("INTERIOR_COOP_HEAVY crashed (walled %s, into %s at %s, travelled %.1f)" % [walled, str(hit_by.get_collider()) if hit_by != null else "-", str(boss.position - Street.ORIGIN), travelled])
 		return
 	if travelled >= lane_len or state_time > 3.2:
 		_stand_still()
@@ -661,29 +681,42 @@ func _dazed(delta: float) -> void:
 	if state_time >= float(boss.get_meta("daze_for", 2.5)):
 		_go("fight")
 
+## 0.78: his blows: [when it lands (s, his own clip's moment of contact when it has one), how far ahead of him it
+## lands (m), its reach (m), the hurt, a sweep (only in front of him), how long it takes (s)].
+const MELEE := {"boss_sweep": [.55, .9, 2.9, 28, true, 1.2], "boss_slam": [.8, 1.3, 3.2, 34, false, 1.4],
+	"heavy_hammer": [.85, 1.4, 3.0, 36, false, 1.4], "heavy_backhand": [.5, .9, 3.0, 26, true, 1.1],
+	"heavy_stomp": [.7, 1.0, 3.6, 30, false, 1.2]}
+func _melee_fact(i: int):
+	var spec: Array = MELEE.get(_melee_kind, MELEE.boss_sweep)
+	if i == 0:
+		var f: Dictionary = boss.attack_facts().get(_melee_kind, {}) if boss.has_method("attack_facts") else {}
+		if f.has("hit"): return float(f.hit)
+	if i == 5 and boss.clips != null and boss.clips.has_animation(_melee_kind): return boss.clips.get_animation(_melee_kind).length
+	return spec[i]
+
 func _melee(delta: float) -> void:
 	_stand_still()
 	boss.pose(_melee_kind)
 	if state_time < .45 and session.team.has(target): _face(session.team[target].pos, delta, 8.0)
-	var at := .55 if _melee_kind == "boss_sweep" else .8
+	var at: float = _melee_fact(0)
 	if not _melee_hit and state_time >= at:
 		_melee_hit = true
 		var fwd: Vector3 = -boss.global_basis.z
 		fwd.y = 0.0
 		fwd = fwd.normalized()
-		var centre: Vector3 = boss.position + fwd * (1.3 if _melee_kind == "boss_slam" else .9)
+		var centre: Vector3 = boss.position + fwd * float(_melee_fact(1))
 		for id: int in session.team:
 			var p: Dictionary = session.team[id]
 			if int(p.hp) <= 0: continue
 			var off: Vector3 = p.pos - centre
 			off.y = 0.0
-			var reach := 3.2 if _melee_kind == "boss_slam" else 2.9
+			var reach: float = _melee_fact(2)
 			if off.length() > reach: continue
-			if _melee_kind == "boss_sweep" and fwd.dot((p.pos - boss.position).normalized()) < -.1: continue
+			if bool(_melee_fact(4)) and fwd.dot((p.pos - boss.position).normalized()) < -.1: continue
 			var away := off.normalized() if off.length() > .1 else fwd
-			_hurt_player(id, 34 if _melee_kind == "boss_slam" else 28, away * 7.0 + Vector3.UP * 3.0)
+			_hurt_player(id, int(_melee_fact(3)), away * 7.0 + Vector3.UP * (5.0 if _melee_kind == "heavy_stomp" else 3.0))
 		mission.flags.thud = int(mission.flags.get("thud", 0)) + 1
-	if state_time >= (1.4 if _melee_kind == "boss_slam" else 1.2):
+	if state_time >= float(_melee_fact(5)):
 		melee_wait = randf_range(1.6, 2.4)
 		_go("fight")
 
@@ -808,10 +841,10 @@ func _hurt_player(id: int, amount: int, push: Vector3) -> void:
 		mission.blocked_hits += 1
 		return
 	var p: Dictionary = session.team[id]
-	var hurt := mini(amount, int(p.hp))
+	var hurt := mini(mission.armored(p, amount), int(p.hp))
 	p.hp -= hurt
 	p.hurt += hurt
-	session.hurt(id, hurt)
+	session.hurt(id, hurt, p.pos - push.normalized() if push.length() > .01 else Vector3.INF)
 	if not session.is_bot(id): session.knocked.rpc(id, push)
 
 ## Host: a round from `id` landed on him (mission.damage). Armour by where; more gets through while he is dazed.
@@ -846,6 +879,7 @@ func _die(id: int) -> void:
 	session.fallen.rpc(boss.key, at, KIND, boss.rotation.y, (-fwd + Vector3.UP * .3) * 260.0, "chest")
 	mission.say("Ma'am Teves\nIt's down... it's over. The key, there, on the ground. Take it, open the gate!", 8)
 	mission.threat = 0.0
+	mission.boss_loot(at)
 	print("INTERIOR_COOP_HEAVY dead (by %d)" % id)
 
 ## What every peer draws, in the flags the snapshot carries.
@@ -906,6 +940,10 @@ func render(delta: float) -> void:
 		var off := float(b.now) - Time.get_ticks_msec() * .001
 		_clock_offset = off if absf(off - _clock_offset) > 1.0 else lerpf(_clock_offset, off, .1)
 	var now := clock if multiplayer.is_server() else Time.get_ticks_msec() * .001 + _clock_offset
+	var life := int(mission.flags.get("heavy_life", 0))
+	if life != _life_seen:
+		_life_seen = life
+		_drop_bodies()
 	if boss == null or not is_instance_valid(boss):
 		boss = null
 		for z in mission.enemies.values():
@@ -925,6 +963,11 @@ func render(delta: float) -> void:
 func _drums_render() -> void:
 	var gone := int(mission.flags.get("drums", 0))
 	if gone == _seen_barrels: return
+	# 0.71: a debug revive puts the drums back (their bits cleared): each one gone here is built again.
+	for i in BARRELS.size():
+		var back := 1 << i
+		if (gone & back) == 0 and (_seen_barrels & back) != 0 and i < barrels.size() and not _drum_paint.is_empty() and (barrels[i] == null or not is_instance_valid(barrels[i])):
+			_make_drum(i)
 	for i in BARRELS.size():
 		var bit := 1 << i
 		if (gone & bit) == 0 or (_seen_barrels & bit) != 0: continue
@@ -1687,6 +1730,70 @@ func debug_finish() -> void:
 	debug_down()
 	mission.flags.heavy_key_taken = true
 	if not bool(mission.flags.get("reargate", false)): unlock()
+
+## 0.71 (host, debug): him back where he sat, whole and asleep against the rear gate, as the squad first finds him:
+## his body (standing or dead) off every peer, the key gone from the ground and from anyone's hand, the gate chained
+## again, the drums back, his rocks and his pack's call forgotten. The fight starts again as in play, when someone comes
+## close. (A mission rewind past him does this too; a map jump never does.)
+func debug_revive() -> String:
+	if school == null: return "Heavy-arm is at PILCST's rear gate: jump to Heavy-arm first."
+	if bool(mission.flags.get("pilcst_out", false)): return "The squad is out through the rear gate: jump back to Heavy-arm to fight him again."
+	for k in mission.enemies.keys():
+		var z = mission.enemies[k]
+		if is_instance_valid(z) and int(z.get_meta("kind", 0)) == KIND:
+			z.queue_free()
+			mission.enemies.erase(k)
+	mission.flags.heavy_life = int(mission.flags.get("heavy_life", 0)) + 1
+	_life_seen = int(mission.flags.heavy_life)
+	_drop_bodies()
+	state = "none"
+	state_time = 0.0
+	hp = 0.0
+	frozen = false
+	rocks.clear()
+	_queue.clear()
+	_marks_host.clear()
+	_hit.clear()
+	_crash = false
+	last_special = ""
+	special_wait = 5.0
+	melee_wait = 0.0
+	roar_wait = 14.0
+	talk_i = -1
+	talk_wait = 0.0
+	horde_at = Vector3.INF
+	horde_until = 0.0
+	_released = false
+	_path = PackedVector3Array()
+	for key in ["heavy_key", "key_holder", "boss"]: mission.flags.erase(key)
+	mission.flags.heavy_key_taken = false
+	mission.flags.reargate = false
+	mission.flags.drums = 0
+	mission.nav.forget_box(AABB(w(SCHOOL.REAR_GATE) - Vector3(3.0, .5, 3.0), Vector3(6.0, 3.0, 6.0)))
+	_ensure_boss()
+	_publish()
+	print("INTERIOR_COOP_HEAVY revived (debug)")
+	return "Heavy-arm is back against the rear gate (%.0f HP): the key on his ring, the gate chained, the drums back." % max_hp
+
+## 0.71 (every peer): his body taken off for a revive: the one standing and the one lying where he fell; the key too.
+func _drop_bodies() -> void:
+	for i in range(mission.corpses.size() - 1, -1, -1):
+		var c = mission.corpses[i]
+		if is_instance_valid(c) and int(c.get_meta("kind", 0)) == KIND:
+			c.queue_free()
+			mission.corpses.remove_at(i)
+	boss = null
+	if _key_node != null and is_instance_valid(_key_node): _key_node.queue_free()
+	_key_node = null
+
+## 0.71 (host, debug): his health set to `k` of his full health (he is made first, sitting, if he is not there yet).
+func debug_health(k: float) -> String:
+	_ensure_boss()
+	if boss == null or not is_instance_valid(boss) or state == "dead": return "Heavy-arm is dead: revive him first."
+	hp = clampf(max_hp * k, 1.0, max_hp)
+	boss.hp = hp
+	_publish()
+	return "Heavy-arm at %.0f of %.0f HP." % [hp, max_hp]
 
 ## Debug: straight to one of his moves (`charge`, `throw`, `roar`), at whoever is nearest.
 func debug_force(kind: String) -> String:

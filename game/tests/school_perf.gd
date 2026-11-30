@@ -129,7 +129,7 @@ func _run() -> void:
 	fwd = fwd.normalized()
 	for i in 20:
 		var p: Vector3 = fight_at + fwd * (10.0 + i * .9) + Vector3(fwd.z, 0, -fwd.x) * randf_range(-1.0, 1.0)
-		m.spawn(m.ground(p), false, true)
+		m.spawn_exact(m.ground(p), false, true)
 	await _measure("20 students coming, squad holding fire", 5.0)
 	for id in s.bots.bots:
 		s.bots.bots[id].reserve = 300
@@ -155,7 +155,7 @@ func _run() -> void:
 	for wave in 3:
 		for i in 14:
 			var p: Vector3 = fight_at + fwd * (9.0 + i * .9) + Vector3(fwd.z, 0, -fwd.x) * randf_range(-1.0, 1.0)
-			m.spawn(m.ground(p), false, true)
+			m.spawn_exact(m.ground(p), false, true)
 		for i in 300: await process_frame
 	await _measure("after 4 waves: %d bodies, blood everywhere" % m.corpses.size(), 5.0)
 	print("INTERIOR_SCHOOL_PERF ", JSON.stringify(rows))

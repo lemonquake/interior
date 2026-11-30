@@ -104,7 +104,8 @@ func run() -> void:
 	m.drops.clear()
 	# --- E held on a teammate: they are held still and patched up.
 	var b = session.bots.bots[bot_id]
-	var beside: Vector3 = m.ground(here+Vector3(1.2,0,0))
+	# (0.71: in the aisle, not +x: the gondola there is solid now, shelves and all, and the bot was put inside it.)
+	var beside: Vector3 = m.ground(here+Vector3(-1.2,0,0))
 	b.body.global_position = beside
 	session.team[bot_id].pos = beside
 	session.team[bot_id].hp = 50
@@ -131,6 +132,9 @@ func run() -> void:
 	m.interact(1,action)
 	await seconds(3.3)
 	check(action.begins_with("revive") and int(session.team[bot_id].hp)>=80,"held E helps a downed teammate up with 80-120 (%d)" % int(session.team[bot_id].hp))
+	# (0.71: the teammate, now on the aisle side the player faces, is healed: a hurt one beside the drop would be
+	# offered a patch-up before the rifle the next checks pick back up.)
+	session.team[bot_id].hp = 200
 	# --- debug invulnerability covers grenade blasts.
 	session.team[1].hp = 200
 	session.blast_hurt(160)
@@ -145,6 +149,9 @@ func run() -> void:
 	# --- G held: the weapon goes down with its rounds, and comes back with them.
 	gun.select("rifle")
 	await seconds(1.0)
+	# (0.75: the map's scattered drops come sooner now the graph is built round the squad first: none of them here.)
+	for k in m.drops.keys():
+		if (m.drops[k][0] as Vector3).distance_to(session.team[1].pos)<4.0: m.drops.erase(k)
 	var before: int = gun.loaded()+gun.reserve
 	session._drop_weapon()
 	await frames(4)

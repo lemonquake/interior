@@ -61,6 +61,10 @@ var _box: Control
 var _shown := 0.0
 var _seen_state := ""
 var _scrape: GPUParticles3D
+## 0.71 (debug): `frozen` keeps him where he is, doing nothing (the Bosses page). `lucky_life` (a flag) counts his
+## debug revivals: every peer drops its copy of his old body when it changes (`render`).
+var frozen := false
+var _life_seen := 0
 
 func setup(m, h) -> void:
 	mission = m
@@ -103,6 +107,11 @@ func tick(delta: float, living: Array) -> void:
 	clock += delta
 	_ensure_boss()
 	if boss == null or not is_instance_valid(boss) or state == "dead":
+		_publish()
+		return
+	if frozen:
+		boss.velocity = Vector3.ZERO
+		boss.pose("lucky_idle")
 		_publish()
 		return
 	state_time += delta
@@ -173,6 +182,7 @@ func _fight(delta: float) -> void:
 	var in_lab: bool = tl.x > 4.2 and tl.x < 23.8 and tl.z > 12.2 and tl.z < 35.8 and tl.y > 7.5
 	if d < SWIPE_REACH and absf(tp.y - boss.position.y) < 1.6 and melee_wait <= 0.0:
 		_hits_done = 0
+		_swipe_kind = boss.pick_clip(SWIPES.keys().filter(func(k): return k != _swipe_kind), "lucky_swipe") if boss.has_method("pick_clip") else "lucky_swipe"
 		_go("swipe")
 		return
 	if special_wait <= 0.0:
@@ -201,8 +211,18 @@ func _run_at(tp: Vector3, delta: float) -> void:
 	_path_wait -= delta
 	if _path_wait <= 0.0 or _path.is_empty():
 		_path_wait = .45
-		mission.nav.space = mission.get_world_3d().direct_space_state
-		_path = mission.nav.path(boss.position, tp)
+		var nav = mission.nav
+		nav.space = mission.get_world_3d().direct_space_state
+		# (0.69: at most 4 ms of a tick, as the squad AI's: someone up on the catwalk or the roof is no way his feet
+		# can find, and the whole hall was searched. Out of time, he keeps the way he had and tries again soon.)
+		nav.search_aborted = false
+		nav.search_deadline = Time.get_ticks_usec() + 4000
+		var found: PackedVector3Array = nav.path(boss.position, tp)
+		nav.search_deadline = 0
+		if nav.search_aborted:
+			nav.search_aborted = false
+			_path_wait = .1
+		else: _path = found
 	var goal := tp
 	while not _path.is_empty() and Vector2(_path[0].x - boss.position.x, _path[0].z - boss.position.z).length() < .5:
 		_path.remove_at(0)
@@ -223,12 +243,23 @@ func _run_at(tp: Vector3, delta: float) -> void:
 	_last = boss.position
 	_stuck = _stuck + delta if moved < RUN_SPEED * delta * .25 else 0.0
 
+## 0.78: his blows, one picked each time he closes in (lucky_* from tools/blender/human/attack_clips.py):
+## [the moments they land (s), extra reach (m)].
+const SWIPES := {"lucky_swipe": [[.32, .56], 0.0], "lucky_backhand": [[.45], .2], "lucky_lunge": [[.62], .9], "lucky_double": [[.4, .62], 0.0]}
+var _swipe_kind := "lucky_swipe"
+func _swipe_hits() -> Array:
+	var f: Dictionary = boss.attack_facts().get(_swipe_kind, {}) if boss.has_method("attack_facts") else {}
+	if f.has("hits") and not (f.hits as Array).is_empty(): return f.hits
+	return SWIPES.get(_swipe_kind, SWIPES.lucky_swipe)[0]
+
 func _swipe(delta: float) -> void:
-	boss.pose("lucky_swipe")
+	boss.pose(_swipe_kind)
 	_gravity(delta)
 	if session.team.has(target): _face(session.team[target].pos, delta, 6.0)
-	for k in 2:
-		var at: float = [.32, .56][k]
+	var hits := _swipe_hits()
+	var extra: float = SWIPES.get(_swipe_kind, SWIPES.lucky_swipe)[1]
+	for k in hits.size():
+		var at: float = float(hits[k])
 		if _hits_done == k and state_time >= at:
 			_hits_done += 1
 			var fwd: Vector3 = -boss.global_basis.z
@@ -236,11 +267,12 @@ func _swipe(delta: float) -> void:
 				var p: Dictionary = session.team[id]
 				if int(p.hp) <= 0: continue
 				var to: Vector3 = p.pos - boss.position
-				if to.length() > SWIPE_REACH + .2 or absf(to.y) > 1.6: continue
+				if to.length() > SWIPE_REACH + .2 + extra or absf(to.y) > 1.6: continue
 				if Vector3(to.x, 0, to.z).normalized().dot(fwd) < .1: continue
 				_hurt_player(id, 18, fwd * 2.5 + Vector3.UP)
 			boss.sound(load("res://assets/audio/zombies/claw_hit.ogg"), 2.0)
-	if state_time > .9:
+	var length: float = boss.clips.get_animation(_swipe_kind).length if boss.clips != null and boss.clips.has_animation(_swipe_kind) else .9
+	if state_time > length:
 		melee_wait = .5
 		_go("fight")
 
@@ -367,10 +399,10 @@ func _hurt_player(id: int, amount: int, push: Vector3) -> void:
 		mission.blocked_hits += 1
 		return
 	var p: Dictionary = session.team[id]
-	var hurt_by := mini(amount, int(p.hp))
+	var hurt_by := mini(mission.armored(p, amount), int(p.hp))
 	p.hp -= hurt_by
 	p.hurt += hurt_by
-	session.hurt(id, hurt_by)
+	session.hurt(id, hurt_by, p.pos - push.normalized() if push.length() > .01 else Vector3.INF)
 	if not session.is_bot(id): session.knocked.rpc(id, push)
 
 ## Host: a round from `id` landed on him (mission.damage): the head (the open jaw) takes more.
@@ -407,6 +439,7 @@ func _die(id: int) -> void:
 	var fwd: Vector3 = -boss.global_basis.z
 	session.fallen.rpc(boss.key, at, KIND, boss.rotation.y, (-fwd + Vector3.UP * .3) * 220.0, "chest")
 	mission.threat = 0.0
+	mission.boss_loot(at)
 	print("INTERIOR_COOP_LUCKY dead (by %d)" % id)
 
 func _publish() -> void:
@@ -418,11 +451,77 @@ func debug_kill() -> void:
 	_ensure_boss()
 	if state != "dead" and boss != null and is_instance_valid(boss): _take(_pick(), hp + 1.0)
 
+## 0.71 (host, debug): him back in his pod's doorway, whole, coming out screaming as in play: his body (standing or
+## dead) off every peer, the laboratory's ending undone (his death, the roof, the flare) so the chapter goes on from his
+## fight again. (A mission rewind past him does this too; a map jump never does.)
+func debug_revive() -> String:
+	for k in mission.enemies.keys():
+		var z = mission.enemies[k]
+		if is_instance_valid(z) and int(z.get_meta("kind", 0)) == KIND:
+			z.queue_free()
+			mission.enemies.erase(k)
+	mission.flags.lucky_life = int(mission.flags.get("lucky_life", 0)) + 1
+	_life_seen = int(mission.flags.lucky_life)
+	_drop_bodies()
+	state = "none"
+	state_time = 0.0
+	hp = 0.0
+	frozen = false
+	screams = 0
+	special_wait = 3.0
+	melee_wait = 0.0
+	target = 0
+	_path = PackedVector3Array()
+	_recent = 0.0
+	_stuck = 0.0
+	mission.flags.erase("lucky")
+	_ensure_boss()
+	_publish()
+	print("INTERIOR_COOP_LUCKY revived (debug)")
+	return "Doctor Lucky is out of his pod again (%.0f HP)." % max_hp
+
+## 0.71 (every peer): his body taken off for a revive (the one standing and the one lying where he fell).
+func _drop_bodies() -> void:
+	for i in range(mission.corpses.size() - 1, -1, -1):
+		var c = mission.corpses[i]
+		if is_instance_valid(c) and int(c.get_meta("kind", 0)) == KIND:
+			c.queue_free()
+			mission.corpses.remove_at(i)
+	boss = null
+
+## 0.71 (host, debug): his health set to `k` of his full health.
+func debug_health(k: float) -> String:
+	_ensure_boss()
+	if boss == null or not is_instance_valid(boss) or state == "dead": return "Doctor Lucky is dead: revive him first."
+	hp = clampf(max_hp * k, 1.0, max_hp)
+	boss.hp = hp
+	_publish()
+	return "Doctor Lucky at %.0f of %.0f HP." % [hp, max_hp]
+
+## 0.71 (host, debug): straight to one of his moves: `leap` (at whoever is nearest), `wall`, `scream`.
+func debug_force(kind: String) -> String:
+	_ensure_boss()
+	if boss == null or not is_instance_valid(boss) or state == "dead": return "Doctor Lucky is not there."
+	frozen = false
+	target = _pick()
+	match kind:
+		"leap": _go("wind")
+		"wall": _start_wall()
+		"scream":
+			screams = mini(screams + 1, 2)
+			_go("scream")
+		_: return "Doctor Lucky's moves: leap, wall, scream."
+	return "Doctor Lucky: %s." % kind
+
 # ---------------------------------------------------------------- every peer
 
 func render(delta: float) -> void:
 	var b: Dictionary = mission.flags.get("lucky", {})
 	var s := str(b.get("s", "none"))
+	var life := int(mission.flags.get("lucky_life", 0))
+	if life != _life_seen:
+		_life_seen = life
+		_drop_bodies()
 	if boss == null or not is_instance_valid(boss):
 		boss = null
 		for z in mission.enemies.values():

@@ -74,7 +74,7 @@ func coop() -> void:
 	var host: Vector3 = game.player.global_position
 	for i in 8:
 		var a := TAU * i / 8.0
-		var z = m.spawn(m.ground(host + Vector3(cos(a), 0, sin(a)) * 1.6))
+		var z = m.spawn_exact(m.ground(host + Vector3(cos(a), 0, sin(a)) * 1.6))
 		if z != null: z.asleep = false
 	await frames(600)
 	check(m.blocked_hits > 0, "they did strike: %d blows refused" % m.blocked_hits)

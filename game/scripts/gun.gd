@@ -58,6 +58,8 @@ extends Node
 signal fired
 signal reloaded
 signal ammo_changed
+## 0.78: the inventory fitted or took off an attachment, or changed what is worn (the figures are new).
+signal attachments_changed
 
 const MAG_SIZE := 17
 const RANGE := 80.0
@@ -230,6 +232,7 @@ const RIFLE := preload("res://assets/models/story/ar15.glb")
 const SHOTGUN := preload("res://assets/models/story/shotgun.glb")
 const SNIPER := preload("res://assets/models/story/sniper.glb")
 const SCOPE_SHADER := preload("res://scripts/scope.gdshader")
+const LENS_SHADER := preload("res://scripts/optic_lens.gdshader")
 const HOLE_SHADER := preload("res://scripts/bullet_hole.gdshader")
 const SFX := "res://assets/audio/sfx/"
 const BUS := "Gun"
@@ -336,6 +339,13 @@ var _stow := 0.0
 var _keep_up := 0.0
 var _sight := SIGHT_GUESS
 var _sight_measured := false
+## 0.82: the pistol in the hands: its rear notch and front post tip in the Glock's frame (sights.json), the line the
+## eye comes down to. (The Glock's own until 0.81 was the top of the slide, under the sights.)
+var _p_rear := PISTOL_REAR_SIGHT
+var _p_front := PISTOL_FRONT_SIGHT
+var _glock_dots: Node3D
+## The optics' glass, one material per reticle (0 glass only, 1 dot, 2 ring and dot).
+var _lens_mats := {}
 ## 0.40: the line the sights make (rear notch to front post), in the weapon's sight frame; the same line as drawn
 ## this frame in the view camera's space; and the view lens' scale against the world lens'. A round goes along
 ## the drawn line (`_shot_basis`), so the front post sits where it lands, at the hip as on the sights.
@@ -618,8 +628,34 @@ func profile_of(id: String) -> Dictionary:
 		out[k] = own[k]
 	out["label"] = InteriorArsenal.display_name(key)
 	out["id"] = key
+	# 0.78: the weapon's attachments and the wearer's gear (scripts/inventory/items.gd apply).
+	var inv = InteriorInventory.current
+	if inv != null and is_instance_valid(inv):
+		out = InteriorItems.apply(out, inv.attached_to(key), inv.worn)
 	_profiles[key] = out
 	return out
+
+## 0.78: the inventory changed what is fitted or worn: the figures are worked out again, and a magazine that is now
+## smaller than what is in it gives the extra back to the pocket.
+func refit() -> void:
+	_profiles.clear()
+	if mag > mag_size():
+		reserve += mag - mag_size()
+		mag = mag_size()
+	for cls: String in _stock:
+		var st: Dictionary = _stock[cls]
+		var size := int(profile_of(str(models.get(cls, cls))).mag)
+		if int(st.get("mag", 0)) > size:
+			st.reserve = int(st.get("reserve", 0)) + int(st.mag) - size
+			st.mag = size
+	ammo_changed.emit()
+	_update_hud()
+	_fit_view_attachments()
+	attachments_changed.emit()
+
+## 0.78: how much faster the hands reload than the timeline (1 = as made).
+func reload_rate() -> float:
+	return 1.0 / maxf(float(_prof().get("reload_mul", 1.0)), .2)
 
 ## The name of what is in the hands ("Eruption AD-15").
 func weapon_name() -> String:
@@ -731,8 +767,91 @@ func _show_weapon() -> void:
 		_rifle_muzzle = kit.muzzle
 	_muzzle = _rifle_muzzle if weapon != "pistol" and _rifle_muzzle != null else _pistol_muzzle
 	_flash_card = _flash_cards.get(kit_key if weapon != "pistol" else "pistol", _flash_card)
+	_fit_view_attachments()
 	if scope_zoom < _scope_range().x or scope_zoom > _scope_range().y:
 		scope_zoom = _scope_range().y
+
+## 0.78: the inventory's attachments on the weapon in the hands, as the weapons screen shows them
+## (scripts/inventory/gun_mounts.gd: the same mounts). An optic on a long gun takes the sights: the line the eye
+## comes down to (`_rifle_at` rear and front sight) is the optic's own, the iron sights' kept for when it comes off.
+## 0.82: each optic's glass: its middle above the base (the eye comes level with it), its back face (from the base,
+## +z toward the eye), the least room between the eye and that face, and its reticle (`_lens_material` style).
+const OPTIC_EYE := {"red_dot": .031, "holo": .040, "scope_4x": .037}
+const OPTIC_BACK := {"red_dot": .0176, "holo": .0395, "scope_4x": .122}
+const OPTIC_RELIEF := {"red_dot": .19, "holo": .19, "scope_4x": .085}
+const OPTIC_RETICLE := {"red_dot": 1, "holo": 2, "scope_4x": 0}
+func _fit_view_attachments() -> void:
+	var id := str(models.get(weapon, weapon))
+	var node: Node3D = null
+	if weapon == "pistol":
+		node = (_pistol_kits[id] as Dictionary).node if _pistol_kits.has(id) else _glock
+	elif _longs.has(_kit_key()):
+		node = (_longs[_kit_key()] as Dictionary).node
+	if node == null or not is_instance_valid(node): return
+	var inv = InteriorInventory.current
+	var on: Dictionary = inv.attached_to(id) if inv != null and is_instance_valid(inv) else {}
+	var mounts := InteriorGunMounts.for_weapon(id)
+	if mounts.is_empty() and not on.is_empty():
+		var fresh := InteriorGunMounts.model_scene(id).instantiate() as Node3D
+		mounts = InteriorGunMounts.for_weapon(id, fresh)
+		fresh.free()
+	var want := {}
+	for mount: String in on: want["Att_" + str(on[mount].id)] = mount
+	# 0.82: a weapon that always carries an optic (sights_hand.json "fixed_optic": the Talon's red dot), unless the
+	# inventory has fitted another.
+	var fixed := str(sight_spec(id).get("fixed_optic", "")) if weapon != "pistol" else ""
+	if fixed != "" and not on.has("optic"): want["Att_" + fixed] = "optic"
+	for c in node.get_children():
+		if str(c.name).begins_with("Att_") and not want.has(str(c.name)): c.queue_free()
+	var optic := ""
+	for att_name: String in want:
+		var att_id := att_name.trim_prefix("Att_")
+		if InteriorItems.slot_of({"id": att_id}) == "optic": optic = att_id
+		if node.has_node(att_name): continue
+		var t = InteriorGunMounts.mount_for(att_id, mounts)
+		if t == null: continue
+		var model := InteriorGunMounts.attachment_model(att_id)
+		model.name = att_name
+		node.add_child(model)
+		model.transform = t
+		_finish(model)
+		_fit_lenses(model, int(OPTIC_RETICLE.get(att_id, 0)))
+	# The sights: the optic's line, or the iron sights back.
+	if weapon != "pistol" and _longs.has(_kit_key()):
+		var kit: Dictionary = _longs[_kit_key()]
+		if not kit.has("iron"): kit["iron"] = (kit.at as Dictionary).duplicate()
+		var at: Dictionary = kit.at
+		var iron: Dictionary = kit.iron
+		var t2 = InteriorGunMounts.mount_for(optic, mounts) if optic != "" else null
+		if t2 != null:
+			# 0.82: the eye comes level with the middle of the glass, on the optic's own axis; the weapon stays where the
+			# iron sights hold it along the bore (the shoulder does not move), unless that would put the eye closer to
+			# the glass than the optic wants (then it goes back by the difference).
+			var tt := t2 as Transform3D
+			var ax := -(tt.basis.z).normalized()
+			var eye := tt * Vector3(0, float(OPTIC_EYE.get(optic, .031)), 0)
+			var rear_z: float = (iron["rear_sight"] as Vector3).z
+			var cam_z := rear_z - float((_prof().ads_at as Vector3).z)
+			var face_z := (tt * Vector3(0, 0, float(OPTIC_BACK.get(optic, .02)))).z
+			var room := float(OPTIC_RELIEF.get(optic, .19))
+			if cam_z - face_z < room:
+				rear_z += room - (cam_z - face_z)
+			var rear := eye - ax * ((rear_z - eye.z) / -ax.z)
+			at["rear_sight"] = rear
+			at["front_sight"] = rear + ax * .3
+		else:
+			at["rear_sight"] = iron["rear_sight"]
+			at["front_sight"] = iron["front_sight"]
+		_rifle_at = at
+		_sight_measured = false
+		for pair: Array in kit.get("optic_cut", []):
+			(pair[0] as MeshInstance3D).mesh = pair[2] if t2 != null else pair[1]
+		# 0.82: flip-up iron sights (the AR-15's) folded flat under an optic, the rear back and the front forward.
+		for part: String in ["ar15_rear_sight", "ar15_front_sight"]:
+			if not (kit.parts as Dictionary).has(part): continue
+			var rest: Transform3D = kit.rest[part]
+			var fold := (PI * .5 if part == "ar15_rear_sight" else -PI * .5) if t2 != null else 0.0
+			((kit.parts as Dictionary)[part] as Node3D).transform = rest.rotated_local(Vector3.RIGHT, fold)
 
 ## 0.48: the key of the view model for the weapon in the hands: the mechanism for a stock weapon, else its id.
 func _kit_key() -> String:
@@ -741,13 +860,14 @@ func _kit_key() -> String:
 
 ## A long gun's own model, built like the stock ones from its sockets (tools/blender/story/process_guns.py).
 func _build_variant(id: String) -> void:
-	var path := InteriorArsenal.model_path(id)
-	if path == "" or not ResourceLoader.exists(path):
+	# (0.75.1: the model read once for the run: InteriorArsenal.scene.)
+	var packed := InteriorArsenal.scene(id)
+	if packed == null:
 		return
 	var cls := InteriorArsenal.class_of(id)
 	var reach: float = {"rifle": -.05, "shotgun": 0.0, "sniper": -.1}.get(cls, 0.0)
 	var flash: float = {"rifle": .4, "shotgun": .6, "sniper": .7}.get(cls, .5)
-	_build_long(id, load(path) as PackedScene, [], reach, flash * (1.4 if float(profile_of(id).get("flash", 7.0)) > 12.0 else 1.0), Vector3(0, 0, -.06), cls)
+	_build_long(id, packed, [], reach, flash * (1.4 if float(profile_of(id).get("flash", 7.0)) > 12.0 else 1.0), Vector3(0, 0, -.06), cls)
 
 ## The pistol in the hands: the Glock's own meshes, or another pistol's model on the Glock's frame (its sights where
 ## the Glock's are), with the muzzle moved to its own.
@@ -755,12 +875,17 @@ func _show_pistol_model() -> void:
 	var id := str(models.pistol)
 	var stock := InteriorArsenal.is_stock(id)
 	if not stock and not _pistol_kits.has(id):
-		var path := InteriorArsenal.model_path(id)
-		if ResourceLoader.exists(path):
-			var node := (load(path) as PackedScene).instantiate() as Node3D
+		var packed := InteriorArsenal.scene(id)
+		if packed != null:
+			var node := packed.instantiate() as Node3D
 			node.name = "Pistol_" + id
 			_glock.add_child(node)
 			_finish(node)
+			var cut = sight_spec(id).get("cut")
+			if cut is Array:
+				_cut_box(node, cut)
+			if sight_spec(id).has("parts"):
+				_add_sight_parts(node, sight_spec(id).parts)
 			var socket := node.find_child("muzzle", true, false) as Node3D
 			_pistol_kits[id] = {"node": node, "muzzle": socket.position if socket != null else _glock_muzzle}
 		else:
@@ -772,6 +897,24 @@ func _show_pistol_model() -> void:
 		((_pistol_kits[key] as Dictionary).node as Node3D).visible = not stock and key == id
 	if _pistol_muzzle != null:
 		_pistol_muzzle.position = _glock_muzzle if stock else ((_pistol_kits[id] as Dictionary).muzzle as Vector3)
+	# 0.82: this pistol's own sights (sights.json): the line over its rear notch to its front post's tip.
+	var spec := sight_spec(id if not stock else "glock17")
+	if _glock_dots == null and sight_spec("glock17").has("parts"):
+		_glock_dots = Node3D.new()
+		_glock_dots.name = "GlockSights"
+		_glock.add_child(_glock_dots)
+		_add_sight_parts(_glock_dots, sight_spec("glock17").parts)
+	if _glock_dots != null:
+		_glock_dots.visible = stock
+	var rear := PISTOL_REAR_SIGHT
+	var front := PISTOL_FRONT_SIGHT
+	if spec.has("y"):
+		rear = Vector3(float(spec.x), float(spec.y), PISTOL_REAR_SIGHT.z - float(spec.get("back", 0.0)))
+		front = Vector3(float(spec.x), float(spec.y), PISTOL_FRONT_SIGHT.z)
+	if rear != _p_rear or front != _p_front:
+		_p_rear = rear
+		_p_front = front
+		_sight_measured = false
 
 ## The scope's powers for the weapon in the hands.
 func _scope_range() -> Vector2:
@@ -854,7 +997,7 @@ func try_fire() -> bool:
 		return true
 	if not ready_to_fire() or _time < _next_shot:
 		return true
-	if player.mantling or player.hands_busy:
+	if player.mantling or player.hands_busy or player.rolling or player.hanging:
 		return true
 	if not chambered:
 		_dry_fire()
@@ -891,6 +1034,7 @@ func reload() -> bool:
 	_reload_steps = 0
 	if weapon == "pistol":
 		_play_arms("fp_reload")
+		if _arms_anim != null: _arms_anim.speed_scale = reload_rate()
 	return true
 
 func _dry_fire() -> void:
@@ -998,6 +1142,9 @@ func _scope_tick(delta: float, p: Dictionary) -> void:
 		return
 	if _scope_rect == null:
 		_build_scope()
+	# 0.82: the power within the scope's own range (a fitted 4x after the 8x sniper rifle kept the 8).
+	var span := _scope_range()
+	scope_zoom = clampf(scope_zoom, span.x, span.y)
 	player.free_aim = false
 	var base := float(player.get("_base_fov"))
 	var half := tan(deg_to_rad(base) * .5)
@@ -1049,7 +1196,10 @@ func _scope_tick(delta: float, p: Dictionary) -> void:
 	if not _scope_hint and scoped > .9:
 		_scope_hint = true
 		if story != null and story.has_method("notify"):
-			story.notify("Scope %dx. Mouse wheel changes the power, Shift holds your breath." % int(scope_zoom))
+			if span.x < span.y:
+				story.notify("Scope %dx. Mouse wheel changes the power, Shift holds your breath." % int(scope_zoom))
+			else:
+				story.notify("Scope %dx. Shift holds your breath." % int(scope_zoom))
 
 func _leave_scope() -> void:
 	scoped = 0.0
@@ -1143,7 +1293,7 @@ func _shot_basis() -> Basis:
 		var inherited := float(p.kick_aim) * minf(spread_scale, 1.0)
 		basis = basis * Basis(Vector3.UP, (_kick.y + _sway.y) * inherited) * Basis(Vector3.RIGHT, (_kick.x + _sway.x) * inherited)
 	var pace := clampf(Vector2(player.velocity.x, player.velocity.z).length() / InteriorPlayer.RUN_SPEED, 0.0, 1.0)
-	var cone := (float((p.spread as Array)[0]) + _bloom) * lerpf(1.0, .5, _ads) * (1.0 + .6 * pace) * spread_scale
+	var cone := (float((p.spread as Array)[0]) + _bloom) * lerpf(1.0, .5 * float(p.get("ads_spread", 1.0)), _ads) * (1.0 + .6 * pace) * spread_scale
 	# A scoped rifle off the shoulder points only roughly where it looks.
 	cone *= lerpf(float(p.get("hip_spread", 1.0)), 1.0, _ads)
 	if cone > 0.0:
@@ -1211,7 +1361,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _reload_tick(delta: float) -> void:
-	_reload_t += delta
+	_reload_t += delta * reload_rate()
 	var t := _reload_t
 	var rifle := weapon != "pistol"
 	var times: Array = RIFLE_RELOAD if rifle else [RELOAD_MAG_OUT, RELOAD_MAG_IN, RELOAD_RACK, RELOAD_RELEASE, RELOAD_TIME]
@@ -2298,6 +2448,225 @@ const FINISHES := {
 	"ar_magazine": [Color(.045, .045, .048), .0, .5], "sg_steel": [Color(.06, .062, .068), .85, .36], "sn_steel": [Color(.055, .058, .064), .85, .36],
 }
 
+## 0.82: every weapon's sights as found on its model (tests/sight_measure.gd -> assets/models/guns/sights.json) with the
+## hand settings over them (sights_hand.json): "x", "y" the line the eye comes down to (the model's frame, parallel to
+## the bore), "back" how much further back the eye sits (m), "window" a built-in sight's glass ([low corner, high
+## corner]) that gets a reticle, "parts" sights added where the model has none (`_add_sight_parts`).
+const SIGHTS_JSON := "res://assets/models/guns/sights.json"
+const SIGHTS_HAND_JSON := "res://assets/models/guns/sights_hand.json"
+static var _sight_specs := {}
+static func sight_spec(id: String) -> Dictionary:
+	if _sight_specs.is_empty():
+		_sight_specs["_"] = {}
+		for path: String in [SIGHTS_JSON, SIGHTS_HAND_JSON]:
+			if not FileAccess.file_exists(path): continue
+			var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+			if not data is Dictionary: continue
+			for k: String in data:
+				if not data[k] is Dictionary: continue
+				var d: Dictionary = (_sight_specs.get(k, {}) as Dictionary).duplicate()
+				for f: String in (data[k] as Dictionary): d[f] = data[k][f]
+				_sight_specs[k] = d
+	return _sight_specs.get(InteriorArsenal.resolve(id), {})
+
+## The glass of an optic (or a built-in sight) for the view: clear, a faint coating, and its reticle thrown out to
+## infinity along the model's -Z (scripts/optic_lens.gdshader).
+func _lens_material(style: int) -> ShaderMaterial:
+	if not _lens_mats.has(style):
+		var m := ShaderMaterial.new()
+		m.shader = LENS_SHADER
+		m.set_shader_parameter("style", style)
+		m.render_priority = 1
+		_lens_mats[style] = m
+	return _lens_mats[style]
+
+## An optic's own glass and reticle surfaces (build_attachments.py: att_glass, att_reticle) swapped for the lens:
+## the modelled dot sat on the front glass and was only on the line from one eye position.
+func _fit_lenses(model: Node3D, style: int) -> void:
+	for found in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := found as MeshInstance3D
+		if mi.mesh == null: continue
+		for s in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(s)
+			var n := str(m.resource_name).to_lower() if m != null else ""
+			if "att_reticle" in n:
+				mi.set_surface_override_material(s, _lens_material(0))
+			elif "att_glass" in n:
+				mi.set_surface_override_material(s, _lens_material(style))
+
+## A built-in sight's window (the GTK-44's and the Hornet's reflex sights, the Auger's optic): a pane just behind its
+## glass that draws the reticle (the model's own glass stays as it is).
+func _window_reticle(node: Node3D, window: Array, style: int) -> void:
+	var lo := Vector3(float(window[0][0]), float(window[0][1]), float(window[0][2]))
+	var hi := Vector3(float(window[1][0]), float(window[1][1]), float(window[1][2]))
+	var pane := MeshInstance3D.new()
+	pane.name = "SightReticle"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(hi.x - lo.x, hi.y - lo.y)
+	pane.mesh = quad
+	pane.material_override = _lens_material(style)
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(pane)
+	pane.position = Vector3((lo.x + hi.x) * .5, (lo.y + hi.y) * .5, hi.z + .0008)
+
+## Sights where a model has none to aim over (a bare rail, a shotgun's plain barrel): parts made here, in the gun's
+## finish. Each part: {"kind": "post" | "aperture" | "bead" | "blade", "at": [x, y, z] (its foot), "top": the
+## height its sighting edge comes to (the line), "w": width (m)}.
+func _add_sight_parts(node: Node3D, parts: Array) -> void:
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(.045, .046, .05)
+	steel.metallic = .7
+	steel.roughness = .45
+	var bead_mat := StandardMaterial3D.new()
+	bead_mat.albedo_color = Color(.86, .78, .55)
+	bead_mat.metallic = .9
+	bead_mat.roughness = .3
+	var holder := Node3D.new()
+	holder.name = "AddedSights"
+	node.add_child(holder)
+	for part: Dictionary in parts:
+		var at := Vector3(float(part.at[0]), float(part.at[1]), float(part.at[2]))
+		var top := float(part.get("top", at.y + .02))
+		var w := float(part.get("w", .003))
+		var h := maxf(top - at.y, .002)
+		match str(part.get("kind", "post")):
+			"post":
+				# A front post between two wings, on a clamp: the post's flat top is the line.
+				_sight_box(holder, Vector3(w, h, .004), at + Vector3(0, h * .5, 0), steel)
+				for side in [-1.0, 1.0]:
+					_sight_box(holder, Vector3(.0025, h + .003, .006), at + Vector3(side * (w * .5 + .0055), (h + .003) * .5, 0), steel)
+				_sight_box(holder, Vector3(w + .016, .004, .012), at + Vector3(0, .002, 0), steel)
+			"aperture":
+				# A rear ring on a blade: the ring's middle is the line.
+				var ring := MeshInstance3D.new()
+				var torus := TorusMesh.new()
+				torus.inner_radius = w
+				torus.outer_radius = w + .0028
+				torus.rings = 24
+				torus.ring_segments = 8
+				ring.mesh = torus
+				ring.material_override = steel
+				holder.add_child(ring)
+				ring.position = Vector3(at.x, top, at.z)
+				ring.rotation = Vector3(PI * .5, 0, 0)
+				var stem := top - w - .0014 - at.y
+				if stem > .0005:
+					_sight_box(holder, Vector3(.012, stem, .004), at + Vector3(0, stem * .5, 0), steel)
+				for side in [-1.0, 1.0]:
+					_sight_box(holder, Vector3(.0025, top - at.y + w * .6, .008), at + Vector3(side * (w + .0075), (top - at.y + w * .6) * .5, 0), steel)
+			"blade":
+				# A shotgun's ramp blade with a bead on top: the bead's top is the line.
+				var r := float(part.get("bead", .0018))
+				_sight_box(holder, Vector3(w, maxf(h - r * 2.0, .001), .012), at + Vector3(0, maxf(h - r * 2.0, .001) * .5, 0), steel)
+				var bead := MeshInstance3D.new()
+				var sphere := SphereMesh.new()
+				sphere.radius = r
+				sphere.height = r * 2.0
+				sphere.radial_segments = 12
+				sphere.rings = 6
+				bead.mesh = sphere
+				bead.material_override = bead_mat
+				holder.add_child(bead)
+				bead.position = Vector3(at.x, top - r, at.z)
+			"dot":
+				# A painted dot on a sight's face, toward the eye ("face": -1 the eye behind -Z (a pistol), +1 behind +Z).
+				var paint := StandardMaterial3D.new()
+				paint.albedo_color = Color(.92, .92, .88)
+				paint.emission_enabled = true
+				paint.emission = Color(.92, .92, .88)
+				paint.emission_energy_multiplier = .35
+				paint.roughness = .6
+				var disc := MeshInstance3D.new()
+				var cyl := CylinderMesh.new()
+				cyl.top_radius = float(part.get("r", .001))
+				cyl.bottom_radius = cyl.top_radius
+				cyl.height = .0004
+				cyl.radial_segments = 12
+				cyl.rings = 1
+				disc.mesh = cyl
+				disc.material_override = paint
+				holder.add_child(disc)
+				disc.position = at
+				disc.rotation = Vector3(PI * .5, 0, 0)
+			"bead":
+				var r2 := float(part.get("bead", .0018))
+				var b := MeshInstance3D.new()
+				var sp := SphereMesh.new()
+				sp.radius = r2
+				sp.height = r2 * 2.0
+				sp.radial_segments = 12
+				sp.rings = 6
+				b.mesh = sp
+				b.material_override = bead_mat
+				holder.add_child(b)
+				b.position = Vector3(at.x, top - r2, at.z)
+
+## 0.82: triangles of a model wholly inside a box ([low corner, high corner], the model's frame) taken out: a loose
+## see-through piece the download left floating over the Vex revolver, which the corrected sight line brought into
+## view; the Talon's tall rail riser, which stood between the eye and everything ahead. Once, when the model is built.
+func _cut_box(root: Node3D, box: Array) -> void:
+	for pair: Array in _cut_meshes(root, box):
+		(pair[0] as MeshInstance3D).mesh = pair[2]
+
+## The model's meshes the boxes reach into, each as [instance, its mesh, the mesh without what is inside a box].
+## `box`: [low corner, high corner], or a list of them.
+func _cut_meshes(root: Node3D, box: Array) -> Array:
+	var boxes: Array[AABB] = []
+	for b in (box if box[0][0] is Array else [box]):
+		var lo := Vector3(float(b[0][0]), float(b[0][1]), float(b[0][2]))
+		var hi := Vector3(float(b[1][0]), float(b[1][1]), float(b[1][2]))
+		boxes.append(AABB(lo, hi - lo))
+	var cut := boxes[0]
+	for b in boxes: cut = cut.merge(b)
+	var pairs: Array = []
+	for found in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := found as MeshInstance3D
+		if mi.mesh == null or not mi.mesh is ArrayMesh or mi.name == "SightReticle": continue
+		var to_root := root.global_transform.affine_inverse() * mi.global_transform
+		if not (to_root * mi.mesh.get_aabb()).intersects(cut): continue
+		var out := ArrayMesh.new()
+		for s in mi.mesh.get_surface_count():
+			var arr := mi.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			if idx.is_empty():
+				for k in v.size(): idx.append(k)
+			var keep := PackedInt32Array()
+			for t in range(0, idx.size() - 2, 3):
+				var gone := false
+				for b in boxes:
+					if b.has_point(to_root * v[idx[t]]) and b.has_point(to_root * v[idx[t + 1]]) and b.has_point(to_root * v[idx[t + 2]]):
+						gone = true
+						break
+				if gone: continue
+				keep.append(idx[t])
+				keep.append(idx[t + 1])
+				keep.append(idx[t + 2])
+			arr[Mesh.ARRAY_INDEX] = keep
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			out.surface_set_material(s, mi.mesh.surface_get_material(s))
+		pairs.append([mi, mi.mesh, out])
+	return pairs
+
+func _sight_box(parent: Node3D, size: Vector3, centre: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mi.mesh = box
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.position = centre
+
+## 0.82: a see-through surface on a weapon or an optic (a lens, a sight's window): blended, or named as glass.
+static func is_glass(m: Material) -> bool:
+	if m == null: return false
+	var n := str(m.resource_name).to_lower()
+	if "glass" in n or "lens" in n: return true
+	if m is BaseMaterial3D:
+		var b := m as BaseMaterial3D
+		return b.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA or b.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+	return false
+
 func _finish(node: Node3D) -> void:
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -2748,7 +3117,7 @@ static func _hand(across: Vector3, along: Vector3, hole_at: Vector3, hole: Vecto
 
 ## The long guns: each its own node under the view camera (muzzle along -Z); the hands go to it.
 func _build_rifle() -> void:
-	_build_long("rifle", RIFLE, ["ar15_magazine", "ar15_bolt", "ar15_charging_handle"], -.05, .4, Vector3(0, 0, -.07))
+	_build_long("rifle", RIFLE, ["ar15_magazine", "ar15_bolt", "ar15_charging_handle", "ar15_rear_sight", "ar15_front_sight"], -.05, .4, Vector3(0, 0, -.07))
 	_build_long("shotgun", SHOTGUN, ["sg_forend", "sg_bolt"], 0.0, .6, Vector3(0, 0, -.05))
 	_build_long("sniper", SNIPER, ["sn_bolt", "sn_magazine"], -.1, .7, Vector3(0, 0, -.06))
 	_show_weapon()
@@ -2773,6 +3142,23 @@ func _build_long(which: String, scene: PackedScene, part_names: Array, reach: fl
 		if part != null:
 			parts[key] = part
 			rest[key] = part.transform
+	# 0.82: the sight line as found on the model (tests/sight_measure.gd): over the rear notch or through the aperture
+	# to the front post's tip, parallel to the bore; or through a built-in sight's window, which gets its reticle.
+	# A scoped weapon keeps its scope's line (the eye goes into the scope's own view).
+	var sid := str({"rifle": "ar15", "shotgun": "pump12", "sniper": "bolt338"}.get(which, which))
+	if not bool(InteriorArsenal.stats(sid).get("scope", (PROFILES[cls] as Dictionary).get("scope", false))):
+		var spec := sight_spec(sid)
+		if spec.has("y"):
+			var rs: Vector3 = at["rear_sight"]
+			var fs: Vector3 = at["front_sight"]
+			at["rear_sight"] = Vector3(float(spec.x), float(spec.y), rs.z + float(spec.get("back", 0.0)))
+			at["front_sight"] = Vector3(float(spec.x), float(spec.y), minf(fs.z, rs.z - .1))
+		if spec.get("cut") is Array:
+			_cut_box(node, spec.cut)
+		if spec.has("window"):
+			_window_reticle(node, spec.window, int(spec.get("reticle", 1)))
+		if spec.has("parts"):
+			_add_sight_parts(node, spec.parts)
 	var muzzle := Node3D.new()
 	muzzle.name = "Muzzle"
 	node.add_child(muzzle)
@@ -2805,6 +3191,11 @@ func _build_long(which: String, scene: PackedScene, part_names: Array, reach: fl
 		hands["port"] = _hand(Vector3(.0, .0, -1.0), Vector3(1.0, -.4, .0), port, HOLE_L)
 		hands["low"] = _hand(Vector3(.3, 1.0, -.2), Vector3(1.0, -.2, .1), port + Vector3(-.1, -.36, .2), HOLE_L)
 	_longs[which] = {"node": node, "at": at, "parts": parts, "rest": rest, "hands": hands, "muzzle": muzzle}
+	# 0.82: a model's own iron sight that stands in an optic's way (sights_hand.json "optic_cut"): the mesh without it,
+	# swapped in while an optic is fitted, as a flip-up sight folds down.
+	var oc = sight_spec(sid).get("optic_cut")
+	if oc is Array:
+		(_longs[which] as Dictionary)["optic_cut"] = _cut_meshes(node, oc)
 	if _report:
 		print("INTERIOR_GUN_SOCKETS ", which, " ", at, " guard ", (hands["guard"] as Transform3D).origin, " right ", (hands["right"] as Transform3D).origin)
 
@@ -2871,7 +3262,7 @@ func _pump_tick(delta: float) -> void:
 		_pump_step = 0
 
 func _shell_tick(delta: float) -> void:
-	_shell_t += delta
+	_shell_t += delta * reload_rate()
 	if not _shell_in and _shell_t >= SHELL_TIME * .55:
 		_shell_in = true
 		mag += 1
@@ -2974,6 +3365,7 @@ func _play_arms(clip: String) -> void:
 	if _arms_anim == null or not _arms_anim.has_animation(clip):
 		return
 	_arms_anim.stop()
+	_arms_anim.speed_scale = 1.0
 	_arms_anim.play(clip, .04)
 	if clip in ["fp_fire", "fp_dry", "fp_draw"]:
 		_arms_anim.queue("fp_idle")
@@ -3005,6 +3397,11 @@ func _update_view(delta: float) -> void:
 	var camera := player.camera
 	_view_camera.fov = camera.fov * VIEW_SCALE
 	var lens_ratio := tan(deg_to_rad(_view_camera.fov) * .5) / tan(deg_to_rad(camera.fov) * .5)
+	# 0.82: the optics' reticles are sized against the view's lens (optic_lens.gdshader).
+	if not _lens_mats.is_empty():
+		var lens_k := 1.0 / tan(deg_to_rad(_view_camera.fov) * .5)
+		for m: ShaderMaterial in _lens_mats.values():
+			m.set_shader_parameter("lens_k", lens_k)
 	if not rifle and not _sight_measured and _show >= 1.0 and not reloading and _glock != null and _arms_anim != null and _arms_anim.current_animation == "fp_idle":
 		_measure_sight()
 	# Stances.
@@ -3015,7 +3412,7 @@ func _update_view(delta: float) -> void:
 	if _tuck_timer <= 0.0:
 		_tuck_timer = .08
 		_near_wall = _wall_ahead()
-	var stowed := player.mantling or player.hands_busy
+	var stowed := player.mantling or player.hands_busy or player.rolling or player.hanging
 	_stow = lerpf(_stow, 1.0 if stowed else 0.0, 1.0 - exp(-(13.0 if stowed else 6.5) * delta))
 	_ads = lerpf(_ads, 1.0 if aiming and not stowed else 0.0, 1.0 - exp(-11.0 * delta))
 	_run = lerpf(_run, 1.0 if running else 0.0, 1.0 - exp(-6.5 * delta))
@@ -3129,7 +3526,7 @@ func _update_view(delta: float) -> void:
 	if not rifle and _glock != null and _glock.is_inside_tree():
 		# The pistol rides in the arms' clip (it jumps with each shot): its own sights as they are drawn.
 		var held := _view_camera.global_transform.affine_inverse() * _glock.global_transform
-		var real := (held.basis * (PISTOL_FRONT_SIGHT - PISTOL_REAR_SIGHT)).normalized()
+		var real := (held.basis * (_p_front - _p_rear)).normalized()
 		if real.z < -.5:
 			_view_line = real
 			# The line the clip really holds it on, in the stance's frame, kept current while it is at rest (not
@@ -3137,7 +3534,7 @@ func _update_view(delta: float) -> void:
 			if not reloading and _time - _last_shot > .35 and _show >= 1.0 and _sight_measured:
 				_sight_line = _sight_line.slerp((sight_frame.basis.inverse() * real).normalized(), .2).normalized()
 		# Where its notch is drawn against where the stance put it (a frame late, so a little at a time).
-		var miss := held * PISTOL_REAR_SIGHT - (sight_frame.origin - _rear_fix * _ads)
+		var miss := held * _p_rear - (sight_frame.origin - _rear_fix * _ads)
 		if miss.length() < .05 and not reloading:
 			_rear_fix = _rear_fix.lerp(Vector3(miss.x, miss.y, 0.0), .35).limit_length(.04)
 	_view_ratio = lens_ratio
@@ -3177,7 +3574,7 @@ func _update_view(delta: float) -> void:
 		if rifle and _rifle != null:
 			real = _rifle.transform * (_rifle_at["rear_sight"] as Vector3)
 		elif _glock != null:
-			real = _view_camera.global_transform.affine_inverse() * (_glock.global_transform * PISTOL_REAR_SIGHT)
+			real = _view_camera.global_transform.affine_inverse() * (_glock.global_transform * _p_rear)
 		print("INTERIOR_GUN_POSE ", weapon, " asked ", sight_frame.origin.snapped(Vector3.ONE * .001), " real ", real.snapped(Vector3.ONE * .001),
 			" stretch ", _ik.stretch if _ik != null else {}, " ads ", snappedf(_ads, .01), " tuck ", snappedf(_tuck, .01), " run ", snappedf(_run, .01))
 		print("   on screen ", _view_camera.unproject_position(_view_camera.global_transform * real).snapped(Vector2.ONE), " of ", _viewport.size, " fov ", snappedf(_view_camera.fov, .1), " world fov ", snappedf(camera.fov, .1), " cam ", _view_camera.global_transform.origin.snapped(Vector3.ONE * .001), " rig ", _rig.transform.origin.snapped(Vector3.ONE * .001), " keep ", _view_camera.keep_aspect)
@@ -3241,16 +3638,16 @@ func _wall_ahead() -> bool:
 
 ## The rear sight's place in the rig while the hands hold the idle pose (the stances are built around it).
 func _measure_sight() -> void:
-	var rear := PISTOL_REAR_SIGHT
+	var rear := _p_rear
 	var gun_in_rig := _rig.global_transform.affine_inverse() * _glock.global_transform
 	if _ik != null:
 		# With the arms reaching, the clip's own pose is what the modifier saw before it moved the hands.
 		gun_in_rig = _skel_to_rig * (_ik.clip_hand["R"] as Transform3D) * _grip_local
 	_sight = gun_in_rig * rear
-	_sight_line = (gun_in_rig.basis * (PISTOL_FRONT_SIGHT - PISTOL_REAR_SIGHT)).normalized()
+	_sight_line = (gun_in_rig.basis * (_p_front - _p_rear)).normalized()
 	_sight_measured = true
 	if "--gun-report" in OS.get_cmdline_user_args():
-		print("INTERIOR_GUN_SIGHT rear=", _sight, " front=", gun_in_rig * PISTOL_FRONT_SIGHT)
+		print("INTERIOR_GUN_SIGHT rear=", _sight, " front=", gun_in_rig * _p_front)
 
 ## Dim moon blue outside, warm candlelight in the hut, the room's lamps indoors; never brighter than the scene.
 func _light_like_the_scene(delta: float) -> void:

@@ -92,6 +92,16 @@ static func no_perch(to: Vector3) -> bool:
 			return true
 	return false
 
+## 0.79: where a hang from an edge (scripts/player.gd `_hang_plan`) never takes the body, up or over: world boxes set by
+## whatever builds the places (the squad game: scripts/coop/grab_bounds.gd), found with tests/coop_hole_audit.gd.
+static var no_grab: Array[AABB] = []
+
+static func grab_banned(p: Vector3) -> bool:
+	for box: AABB in no_grab:
+		if box.has_point(p):
+			return true
+	return false
+
 ## A ray against `mask` that goes on through the unseen walls. Returns the hit, or {}.
 static func seen_ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, mask: int, exclude: Array[RID] = []) -> Dictionary:
 	var start := from

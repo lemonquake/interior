@@ -52,7 +52,7 @@ func _run() -> void:
 		m.enemies.erase(k)
 	await frames(10)
 	# Third person-ish: the squad from behind, the crowd up the road.
-	for i in 8: m.spawn(m.ground(stand+Vector3(randf_range(-3,3),0,-12-i*1.2)))
+	for i in 8: m.spawn_exact(m.ground(stand+Vector3(randf_range(-3,3),0,-12-i*1.2)))
 	look_at_point(stand+Vector3(0,1.0,-14))
 	await frames(150)
 	await shot("coop_squad_fighting")
@@ -65,7 +65,7 @@ func _run() -> void:
 	await frames(80)
 	for id in s.bots.bots: s.bots.bots[id].mag = 0
 	for id in s.bots.bots: s.bots.bots[id].reserve = 0
-	m.spawn(m.ground(stand+Vector3(0,0,-4)))
+	m.spawn_exact(m.ground(stand+Vector3(0,0,-4)))
 	var z = m.enemies[m.next_id]
 	z.asleep = true
 	await frames(30)

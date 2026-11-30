@@ -1,0 +1,390 @@
+{
+	"_about": "0.82: hand settings over tests/sight_measure.gd's sights.json (scripts/gun.gd sight_spec). y: the line's height; back: the eye further back (m); parts: sights added where a model has none (gun.gd _add_sight_parts); cut: [low, high] corners of a box whose triangles are taken out; fixed_optic: an optic always carried.",
+	"ar15": {
+		"back": 0.04
+	},
+	"viper_v9": {
+		"back": 0.05,
+		"optic_cut": [
+			[
+				-0.035,
+				0.04,
+				-0.01
+			],
+			[
+				0.035,
+				0.1,
+				0.045
+			]
+		]
+	},
+	"garrison_m1": {
+		"back": 0.07
+	},
+	"spartan_s12": {
+		"back": 0.06
+	},
+	"tempest_a14": {
+		"back": 0.05
+	},
+	"hornet_mp9": {
+		"back": 0.03
+	},
+	"gtk44": {
+		"back": 0.06
+	},
+	"ironside_m37": {
+		"y": 0.0185,
+		"kind": "blade",
+		"parts": [
+			{
+				"kind": "blade",
+				"at": [
+					0.0,
+					0.005,
+					-0.612
+				],
+				"top": 0.0185,
+				"w": 0.0032,
+				"bead": 0.0018
+			}
+		]
+	},
+	"pump12": {
+		"y": 0.033,
+		"kind": "blade",
+		"parts": [
+			{
+				"kind": "blade",
+				"at": [
+					0.0,
+					0.0112,
+					-0.698
+				],
+				"top": 0.033,
+				"w": 0.0034,
+				"bead": 0.0019
+			}
+		]
+	},
+	"corsair_m4": {
+		"y": 0.058,
+		"kind": "buis",
+		"parts": [
+			{
+				"kind": "aperture",
+				"at": [
+					0.0,
+					0.0374,
+					-0.02
+				],
+				"top": 0.058,
+				"w": 0.0026
+			},
+			{
+				"kind": "post",
+				"at": [
+					0.0,
+					0.0374,
+					-0.232
+				],
+				"top": 0.058,
+				"w": 0.0026
+			}
+		]
+	},
+	"talon_p90": {
+		"kind": "fixed",
+		"fixed_optic": "red_dot",
+		"cut": [
+			[
+				-0.03,
+				0.0415,
+				-0.005
+			],
+			[
+				0.03,
+				0.2,
+				0.13
+			]
+		]
+	},
+	"magnum_vex": {
+		"cut": [
+			[
+				-0.05,
+				0.12,
+				-0.2
+			],
+			[
+				0.05,
+				0.3,
+				0.3
+			]
+		]
+	},
+	"glock17": {
+		"parts": [
+			{
+				"kind": "dot",
+				"at": [
+					0.0,
+					0.0706,
+					0.0995
+				],
+				"r": 0.0011
+			}
+		]
+	},
+	"kestrel_k12": {
+		"kind": "fixed",
+		"fixed_optic": "red_dot",
+		"optic_at": [
+			0.0,
+			0.013,
+			-0.1
+		],
+		"cut": [
+			[
+				-0.035,
+				0.012,
+				-0.058
+			],
+			[
+				0.035,
+				0.2,
+				0.013
+			]
+		]
+	},
+	"cyclone_aa12": {
+		"kind": "fixed",
+		"fixed_optic": "red_dot",
+		"optic_at": [
+			0.0,
+			0.047,
+			-0.075
+		],
+		"cut": [
+			[
+				[
+					-0.045,
+					0.05,
+					0.004
+				],
+				[
+					0.045,
+					0.2,
+					0.35
+				]
+			],
+			[
+				[
+					-0.03,
+					0.049,
+					-0.137
+				],
+				[
+					0.03,
+					0.2,
+					-0.098
+				]
+			],
+			[
+				[
+					-0.03,
+					0.049,
+					-0.36
+				],
+				[
+					0.03,
+					0.2,
+					-0.32
+				]
+			]
+		]
+	},
+	"wasp_u45": {
+		"kind": "fixed",
+		"fixed_optic": "holo",
+		"optic_at": [
+			0.0,
+			0.049,
+			-0.095
+		],
+		"cut": [
+			[
+				-0.035,
+				0.0515,
+				-0.088
+			],
+			[
+				0.035,
+				0.2,
+				0.03
+			]
+		]
+	},
+	"clarion_f1": {
+		"kind": "fixed",
+		"fixed_optic": "holo",
+		"optic_at": [
+			0.0,
+			0.086,
+			-0.12
+		]
+	},
+	"stormcrow_oc14": {
+		"kind": "fixed",
+		"fixed_optic": "red_dot",
+		"optic_at": [
+			0.0,
+			0.095,
+			-0.085
+		]
+	},
+	"vulture_vhs2": {
+		"kind": "fixed",
+		"fixed_optic": "red_dot",
+		"optic_at": [
+			0.0,
+			0.076,
+			-0.13
+		]
+	},
+	"warden_acr": {
+		"y": 0.066,
+		"kind": "buis",
+		"cut": [
+			[
+				[
+					-0.03,
+					0.048,
+					0.012
+				],
+				[
+					0.03,
+					0.1,
+					0.045
+				]
+			],
+			[
+				[
+					-0.03,
+					0.048,
+					-0.36
+				],
+				[
+					0.03,
+					0.1,
+					-0.318
+				]
+			]
+		],
+		"parts": [
+			{
+				"kind": "aperture",
+				"at": [
+					0.0,
+					0.046,
+					-0.015
+				],
+				"top": 0.066,
+				"w": 0.0026
+			},
+			{
+				"kind": "post",
+				"at": [
+					0.0,
+					0.046,
+					-0.3
+				],
+				"top": 0.066,
+				"w": 0.0026
+			}
+		]
+	},
+	"rampart_416": {
+		"optic_cut": [
+			[
+				-0.035,
+				0.04,
+				0.015
+			],
+			[
+				0.035,
+				0.15,
+				0.07
+			]
+		]
+	},
+	"stinger_mp7": {
+		"optic_cut": [
+			[
+				-0.035,
+				0.053,
+				0.055
+			],
+			[
+				0.035,
+				0.15,
+				0.12
+			]
+		]
+	},
+	"raptor_mpx": {
+		"back": 0.05,
+		"optic_cut": [
+			[
+				-0.05,
+				0.047,
+				0.005
+			],
+			[
+				0.05,
+				0.15,
+				0.04
+			]
+		]
+	},
+	"drummer_t28": {
+		"back": 0.06
+	},
+	"jackal_e3": {
+		"back": 0.04
+	},
+	"ranger_87": {
+		"y": 0.022,
+		"kind": "blade",
+		"parts": [
+			{
+				"kind": "blade",
+				"at": [
+					0.0,
+					0.009,
+					-0.612
+				],
+				"top": 0.022,
+				"w": 0.0032,
+				"bead": 0.0018
+			}
+		]
+	},
+	"gausser_db": {
+		"y": 0.0255,
+		"kind": "blade",
+		"parts": [
+			{
+				"kind": "blade",
+				"at": [
+					0.0,
+					0.019,
+					-0.6
+				],
+				"top": 0.0255,
+				"w": 0.003,
+				"bead": 0.0017
+			}
+		]
+	}
+}

@@ -75,7 +75,7 @@ static func build(s) -> void:
 	s.radio_led.material_override = s.material("glow#3dff6a*4.0")
 	s.radio_led.position = radio + Vector3(-.018, .255, 0)
 	s.add_child(s.radio_led)
-	s.sign_at(radio + Vector3(.0, .005, -.13), "CH 7 • BRGY", .025, PI, Color(.85, .85, .8), false).rotation.x = -PI * .5
+	s.sign_at(radio + Vector3(.0, .005, -.13), "CH 7 • DISTRICT", .025, PI, Color(.85, .85, .8), false).rotation.x = -PI * .5
 	# The desk lamp: the warm light in the room.
 	s.box(desk + Vector3(.72, .77, .2), Vector3(.14, .03, .14), "#2a2b28")
 	_bar(s, desk + Vector3(.72, .78, .2), desk + Vector3(.68, 1.15, .1), .015, "#2a2b28")
@@ -97,7 +97,7 @@ static func build(s) -> void:
 	s.sign_at(Vector3(6.1, 2.27, wall - .03), "SHIFT SCHEDULE", .07, PI, Color(.15, .12, .1), false)
 	s.box(Vector3(4.75, 1.7, wall - .01), Vector3(.5, .7, .01), "#f4f2ec")
 	s.box(Vector3(4.75, 1.96, wall - .015), Vector3(.5, .14, .006), "#c43b2b")
-	s.sign_at(Vector3(4.75, 1.96, wall - .025), "NOBYEMBRE 2026", .045, PI, Color(1, 1, 1), false)
+	s.sign_at(Vector3(4.75, 1.96, wall - .025), "NOVEMBER 2026", .045, PI, Color(1, 1, 1), false)
 	for r in 5:
 		for c in 7:
 			if r * 7 + c > 30: continue

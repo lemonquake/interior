@@ -170,7 +170,7 @@ func run() -> void:
 	m.flags.floor2 = true
 	stand(o + Vector3(40, H, 523.5), PI * .5)
 	await frames(10)
-	var climber = m.spawn(m.ground(o + Vector3(18, 0, 523.5)), false, true)
+	var climber = m.spawn_exact(m.ground(o + Vector3(18, 0, 523.5)), false, true)
 	var best_y := -9.0
 	for i in 300:
 		await frames(10)
@@ -184,7 +184,7 @@ func run() -> void:
 		m.enemies.erase(k)
 	stand(o + Vector3(50, H, 523.5), -PI * .5)
 	await frames(10)
-	var descender = m.spawn(m.ground(o + Vector3(40, 2 * H, 523.5)), false, true)
+	var descender = m.spawn_exact(m.ground(o + Vector3(40, 2 * H, 523.5)), false, true)
 	var low_y := 99.0
 	for i in 220:
 		await frames(10)
@@ -201,7 +201,7 @@ func run() -> void:
 	m.flags.floor4 = true
 	stand(o + Vector3(26, 4 * H, 523.5), PI * .5)
 	await frames(10)
-	var vent = m.spawn(m.ground(o + Vector3(30, 3 * H, 523.5)), false, true, m.STUDENT_FIRST)
+	var vent = m.spawn_exact(m.ground(o + Vector3(30, 3 * H, 523.5)), false, true, m.STUDENT_FIRST)
 	var top_y := -9.0
 	var crawled := false
 	for i in 500:
@@ -269,7 +269,7 @@ func run() -> void:
 	stand(door + Vector3(0, 0, .9), 0.0)
 	await frames(10)
 	check(m.candidate(1) == "survivors", "E knocks at room 501 (%s)" % m.candidate(1))
-	var near = m.spawn(m.ground(door + Vector3(6, 0, 1.0)), false, true)
+	var near = m.spawn_exact(m.ground(door + Vector3(6, 0, 1.0)), false, true)
 	await frames(2)
 	m.interact(1, "survivors")
 	check(m.stage == 10, "nobody opens with one of them close")

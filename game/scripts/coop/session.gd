@@ -6,6 +6,8 @@ const TAG_COLOUR := Color(.92,.95,1.0,.92)
 const TAG_CRITICAL := Color(1.0,.2,.15,1.0)
 const Figure := preload("res://scripts/coop/figure.gd")
 const Bots := preload("res://scripts/coop/bots.gd")
+const SquadPose := preload("res://scripts/coop/squad_pose.gd")
+const SquadHolds := preload("res://scripts/coop/gun_holds.gd")
 const Voices := preload("res://scripts/coop/voices.gd")
 const LobbyNet := preload("res://scripts/coop/lobby_net.gd")
 const LobbyUI := preload("res://scripts/coop/lobby_ui.gd")
@@ -208,6 +210,7 @@ func toggle_ready() -> void:
 
 @rpc("any_peer","reliable")
 func set_ready(on: bool) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or active: return
 	var id := multiplayer.get_remote_sender_id()
 	if not team.has(id): return
@@ -226,6 +229,7 @@ func send_party(text: String) -> void:
 
 @rpc("any_peer","reliable")
 func party_say(text: String) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server(): return
 	var id := multiplayer.get_remote_sender_id()
 	if not team.has(id): return
@@ -234,6 +238,7 @@ func party_say(text: String) -> void:
 ## A line in the squad chat ("" who: something that happened, in grey).
 @rpc("authority","call_local","reliable")
 func party_line(who: String, text: String) -> void:
+	if not is_inside_tree(): return
 	party_log.append([who, text])
 	if party_log.size() > 80: party_log.pop_front()
 	if ui != null: ui.add_party_line(who, text)
@@ -242,6 +247,7 @@ func party_line(who: String, text: String) -> void:
 ## The squad's chat so far, for someone who just joined.
 @rpc("authority","reliable")
 func party_history(who: String, text: String) -> void:
+	if not is_inside_tree(): return
 	party_log.append([who, text])
 	if ui != null: ui.add_party_line(who, text)
 
@@ -483,6 +489,10 @@ func _lobby_message(data: Dictionary) -> void:
 		await get_tree().create_timer(.15, true, false, true).timeout
 
 func _notification(what: int) -> void:
+	# (0.71: a rewind's reload keeps the relay's line and the router's port: they are carried to the next session.)
+	if what == NOTIFICATION_PREDELETE and not _carry().is_empty():
+		if lobby != null and is_instance_valid(lobby): lobby.stop()
+		return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
 		if lobby != null and is_instance_valid(lobby): lobby.stop()
 		if relay != null and is_instance_valid(relay): relay.close()
@@ -670,6 +680,8 @@ func _refresh_preview() -> void:
 	_preview_pivot.add_child(fig)
 	fig.setup(Figure.asset_for(who, custom_outfit), Vector3.ZERO, "", false)
 	fig.apply_hair(custom_hair, custom_hair_color, who)
+	# 0.79: in what they wear (the inventory's gear and the black backpack), as the squad will see them.
+	if main.get("inventory") != null: fig.apply_gear(main.inventory.worn_ids())
 	fig._drive_by_hand(false)
 	fig.pose("idle")
 	_preview_figure = fig
@@ -779,7 +791,7 @@ func join_game() -> void:
 		note("Enter the host’s IP address first.")
 		return
 	var transport := ENetMultiplayerPeer.new()
-	if transport.create_client(address,PORT,6)!=OK:
+	if transport.create_client(address,host_port,6)!=OK:
 		note("Couldn’t open that address.")
 		return
 	peer = transport
@@ -859,9 +871,59 @@ func register_member(id: int, wanted: int, look := {}, player_name := "") -> voi
 		"outfit":Figure.valid_outfit(str(look.get("outfit","default"))),
 		"hair":Figure.valid_hair(str(look.get("hair","default"))),
 		"hair_color":clampi(int(look.get("hair_color",0)),0,Figure.HAIR_COLORS.size()-1),
-		"name":LobbyNet.clean_name(player_name),"ready":id==1 or id<0}
+		"name":LobbyNet.clean_name(player_name),"ready":id==1 or id<0,
+		# 0.78: what they wear (the inventory's five slots) and its armour (the host takes it off every blow).
+		"gear":_bot_gear(id) if id<0 else [],"armor":_bot_armor(id) if id<0 else 0}
 
 func is_bot(id: int) -> bool: return id<0
+
+## 0.78: the squad AI dressed from the same gear the players find: a piece in most slots, the same each run.
+func _bot_gear(id: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7919*absi(id)+13
+	var out: Array = []
+	for slot: String in InteriorItems.SLOTS:
+		var pick := ""
+		if rng.randf()<.75:
+			var ids: Array = []
+			for g: String in InteriorItems.GEAR:
+				if str(InteriorItems.GEAR[g].slot)==slot: ids.append(g)
+			pick = str(ids[rng.randi_range(0,ids.size()-1)])
+		out.append(pick)
+	return out
+
+func _bot_armor(id: int) -> int:
+	var a := 0
+	for g in _bot_gear(id):
+		if str(g)!="": a += int(InteriorItems.GEAR[str(g)].armor)
+	return a
+
+## 0.78: this game's inventory changed (or the run began): what is worn goes to the host's team table, where every
+## game reads it to dress this player's figure, and its armour.
+func send_gear() -> void:
+	var inv := InteriorInventory.current
+	if inv==null or peer==null or not team.has(local_id()): return
+	var ids: Array = inv.worn_ids()
+	var armor := int(inv.totals().armor)
+	if multiplayer.is_server(): _set_gear(local_id(),ids,armor,inv.full())
+	else: gear_report.rpc_id(1,ids,armor,inv.full())
+	main.player.gear_speed = 1.0+clampf(float(inv.totals().move)/100.0,-.3,.3)
+
+@rpc("any_peer","reliable")
+func gear_report(ids: Array, armor: int, bag_full: bool) -> void:
+	if not is_inside_tree() or not multiplayer.is_server(): return
+	_set_gear(multiplayer.get_remote_sender_id(),ids,armor,bag_full)
+
+func _set_gear(id: int, ids: Array, armor: int, bag_full: bool) -> void:
+	if not team.has(id): return
+	var clean: Array = []
+	for i in InteriorItems.SLOTS.size():
+		var g := str(ids[i]) if i<ids.size() else ""
+		clean.append(g if InteriorItems.GEAR.has(g) and str(InteriorItems.GEAR[g].slot)==InteriorItems.SLOTS[i] else "")
+	team[id].gear = clean
+	# (No more than the best piece in every slot could give at its rarest, with every roll on armour.)
+	team[id].armor = clampi(armor,0,160)
+	team[id].bag_full = bag_full
 
 func humans() -> int:
 	var n := 0
@@ -913,6 +975,7 @@ func remove_bot() -> void:
 
 @rpc("any_peer","reliable")
 func enroll(wanted: int, look := {}, player_name := "") -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or active: return
 	var id := multiplayer.get_remote_sender_id()
 	if team.has(id): return
@@ -932,6 +995,7 @@ func enroll(wanted: int, look := {}, player_name := "") -> void:
 
 @rpc("any_peer","reliable")
 func update_look(look: Dictionary) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or active: return
 	var id := multiplayer.get_remote_sender_id()
 	if not team.has(id): return
@@ -941,6 +1005,7 @@ func update_look(look: Dictionary) -> void:
 
 @rpc("authority","reliable")
 func roster(value: Dictionary) -> void:
+	if not is_inside_tree(): return
 	team = value
 	draw_roster()
 	_refresh_preview()
@@ -956,6 +1021,7 @@ func start_game() -> void:
 
 @rpc("authority","call_local","reliable")
 func begin(members: Dictionary, seed_value := 5849, game_mode := "normal") -> void:
+	if not is_inside_tree(): return
 	if active: return
 	run_seed = seed_value
 	mode = game_mode if MODES.has(game_mode) else "normal"
@@ -966,6 +1032,9 @@ func begin(members: Dictionary, seed_value := 5849, game_mode := "normal") -> vo
 		team[id].held = false
 		team[id].rifle = int(MODES[mode].rifle)>0
 	active = true
+	send_gear.call_deferred()
+	var inv := InteriorInventory.current
+	if inv!=null and not inv.changed.is_connected(send_gear): inv.changed.connect(send_gear)
 	var stranger: Node = main.get_node_or_null("Stranger")
 	if stranger!=null:
 		main.remove_child(stranger)
@@ -1027,9 +1096,14 @@ func begin(members: Dictionary, seed_value := 5849, game_mode := "normal") -> vo
 	_publish_game()
 	if multiplayer.is_server(): network_ready[1] = true
 	else: ready_for_state.rpc_id(1)
+	# 0.71: after a rewind's reload the held screen says the world is ready and fades into play.
+	if _chapter_screen != null and _chapter_screen.visible and _screen_time < 0.0:
+		_screen_caption.text = "Ready"
+		_screen_time = 0.0
 
 @rpc("any_peer","reliable")
 func ready_for_state() -> void:
+	if not is_inside_tree(): return
 	if multiplayer.is_server() and active and team.has(multiplayer.get_remote_sender_id()):
 		network_ready[multiplayer.get_remote_sender_id()] = true
 
@@ -1066,6 +1140,7 @@ func set_mode(which: String) -> void:
 
 @rpc("authority","call_local","reliable")
 func mode_changed(which: String) -> void:
+	if not is_inside_tree(): return
 	if MODES.has(which): mode = which
 	if ui!=null and ui.has_method("refresh_room"): ui.refresh_room()
 
@@ -1078,6 +1153,7 @@ func give_weapon(id: int, which: String, ammo: Array) -> void:
 
 @rpc("authority","reliable")
 func take_weapon(which: String, ammo: Array) -> void:
+	if not is_inside_tree(): return
 	if ammo.size()<3: return
 	var swapped: Dictionary = main.story.gun.take_weapon(which,int(ammo[0]),bool(ammo[1]),int(ammo[2]))
 	# 0.48: one of each kind: the one it replaces goes on the ground.
@@ -1088,6 +1164,7 @@ func take_weapon(which: String, ammo: Array) -> void:
 
 @rpc("any_peer","reliable")
 func put_down(which: String, ammo: Array) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or not active: return
 	var id := multiplayer.get_remote_sender_id()
 	_put_down(id,which,ammo)
@@ -1222,7 +1299,9 @@ func build_hud() -> void:
 
 func local_id() -> int: return multiplayer.get_unique_id()
 
+var _pt_start := 0
 func _physics_process(delta: float) -> void:
+	_pt_start = Time.get_ticks_usec()
 	if not active or show_host_left or last_results: return
 	var id := local_id()
 	if not team.has(id): return
@@ -1236,8 +1315,10 @@ func _physics_process(delta: float) -> void:
 		if team[id].hp>0 and player.crouching:
 			var duct: bool = mission.school!=null and mission.school.in_duct(player.global_position)
 			clip = ("crawl" if moving>.12 else "down_idle") if duct else "crouch_walk"
-		if multiplayer.is_server(): record_pose(id,player.position,player.rotation.y,player.camera.rotation.x,main.story.flashlight.on,clip)
-		else: send_pose.rpc_id(1,player.position,player.rotation.y,player.camera.rotation.x,main.story.flashlight.on,clip)
+		var act := _my_act(player)
+		# (0.79: the body's way, along a roll or at the wall it hangs from; the look without a roll's tumble.)
+		if multiplayer.is_server(): record_pose(id,player.position,player.body_yaw(),player.view_pitch(),main.story.flashlight.on,clip,act)
+		else: send_pose.rpc_id(1,player.position,player.body_yaw(),player.view_pitch(),main.story.flashlight.on,clip,act)
 		tick = 0
 		if not _pushes.is_empty():
 			var data := PackedFloat32Array()
@@ -1262,6 +1343,10 @@ func _physics_process(delta: float) -> void:
 	var t3 := Time.get_ticks_usec()
 	update_avatars()
 	if timing: _time_add([0,0,0,Time.get_ticks_usec()-t3])
+	# (0.77 `--tick-trace`: a long physics tick here, split: before the host's part, the host's, the figures.)
+	if mission!=null and mission.tick_trace and Time.get_ticks_usec()-_pt_start>8000:
+		print("INTERIOR_SESSION_TRACE ", JSON.stringify({"ms":snappedf((Time.get_ticks_usec()-_pt_start)/1000.0,.01),"pose":snappedf((t0-_pt_start)/1000.0,.01),
+			"host":snappedf((t3-t0)/1000.0,.01),"figures":snappedf((Time.get_ticks_usec()-t3)/1000.0,.01)}))
 
 ## `-- --coop-timing`: where the host's tick goes (µs per tick: AI, infected, state out, figures), every 2 s.
 var timing := "--coop-timing" in OS.get_cmdline_user_args()
@@ -1273,7 +1358,80 @@ func _time_add(parts: Array) -> void:
 		print("INTERIOR_COOP_TIMING ai %d  infected %d  state %d  figures %d  (µs per tick, %d infected)"%[_timing[0]/_timing[4],_timing[1]/_timing[4],_timing[2]/_timing[4],_timing[3]/_timing[4],mission.enemies.size()])
 		_timing = [0,0,0,0,0]
 
-func record_pose(id: int, pos: Vector3, yaw: float, pitch: float, lit: bool, clip: String) -> void:
+## 0.75: what this player is doing with the gun and their body, for the others to see (scripts/coop/squad_pose.gd):
+## [flags, reload s, reload length, climb 0..1, its height, its time, its side, how far across, how far down beyond];
+## 0.79 [9..11] the roll and the hang; 0.84 [12] the weapon in the hands, [13] the pump / bolt stroke (s), [14] speed.
+func _my_act(player: InteriorPlayer) -> PackedFloat32Array:
+	var gun: InteriorGun = main.story.gun
+	var flags := 0
+	var r_t := 0.0
+	var r_len := 0.0
+	if gun.drawn: flags |= SquadPose.F_DRAWN
+	if gun.drawn and (gun.aiming or gun._time-gun._last_shot<.9): flags |= SquadPose.F_AIM
+	# 0.84: down the sights (the head onto the stock), not only up from a shot.
+	if gun.drawn and gun.aiming: flags |= SquadPose.F_ADS
+	# (The others' clocks run in real seconds: the owner's own reload timeline, which an attachment can speed up.)
+	var rate := maxf(gun.reload_rate(),.2)
+	if gun.reloading:
+		flags |= SquadPose.F_RELOAD
+		if gun.weapon=="shotgun":
+			flags |= SquadPose.F_SHELLS
+			r_t = maxf(0.0,gun._shell_t)/rate
+			r_len = SquadPose.SHELL_TIME/rate
+		else:
+			r_t = maxf(0.0,gun._reload_t)/rate
+			r_len = float(SquadPose.RIFLE_RELOAD[4] if gun.weapon!="pistol" else SquadPose.PISTOL_RELOAD[4])/rate
+	var stroke := -1.0
+	if gun._pump_t>=0.0 and gun.weapon in ["shotgun","sniper"]:
+		flags |= SquadPose.F_CYCLE
+		stroke = gun._pump_t
+	var held := -1
+	if gun.has_weapon(gun.weapon): held = SquadHolds.index_of(InteriorArsenal.resolve(str(gun.models.get(gun.weapon,gun.weapon))))
+	var m_t := 0.0
+	var m_h := 0.0
+	var m_time := 0.0
+	var m_side := 1.0
+	var across := 0.0
+	var drop := 0.0
+	if player.mantling and not player._mantle.is_empty():
+		var mm: Dictionary = player._mantle
+		flags |= SquadPose.F_MANTLE
+		if bool(mm.over): flags |= SquadPose.F_OVER
+		# 0.79: up or over from a hang (the body starts in the air at arm's length under the top).
+		if mm.has("hang"): flags |= SquadPose.F_FROM_HANG
+		m_t = float(mm.t)
+		m_h = float(mm.height)
+		m_time = float(mm.time)
+		m_side = float(mm.side)
+		across = Vector2((mm.to as Vector3).x-(mm.from as Vector3).x,(mm.to as Vector3).z-(mm.from as Vector3).z).length()
+		drop = (mm.from as Vector3).y-(mm.to as Vector3).y
+		if mm.has("past"):
+			across = Vector2((mm.past as Vector3).x-(mm.from as Vector3).x,(mm.past as Vector3).z-(mm.from as Vector3).z).length()
+			drop = float(mm.top)-float(mm.low)
+	# 0.79: [9] roll 0..1 (or -1), [10] its length (s), [11] hanging: the hands' way along the edge (-1..1).
+	var roll_t := -1.0
+	var roll_time := 0.0
+	var slide := 0.0
+	if player.rolling and not player._roll.is_empty():
+		flags |= SquadPose.F_ROLL
+		if bool(player._roll.back): flags |= SquadPose.F_ROLL_BACK
+		roll_t = float(player._roll.t)
+		roll_time = float(player._roll.time)
+	if player.hanging and not player._hang.is_empty():
+		flags |= SquadPose.F_HANG
+		m_h = float(player._hang.top)-(player._hang.feet as Vector3).y
+		slide = float(player._hang.get("slide",0.0))
+	var moving := Vector2(player.velocity.x,player.velocity.z).length()
+	# 0.84: [15] what is fitted to it (the others see the same optic, muzzle device, grip on it).
+	var atts := 0
+	var inv = InteriorInventory.current
+	if held>=0 and inv!=null and is_instance_valid(inv):
+		var on: Dictionary = inv.attached_to(SquadHolds.id_at(held))
+		for mount in on:
+			if on[mount] is Dictionary: atts |= SquadHolds.att_bit(str((on[mount] as Dictionary).get("id","")))
+	return PackedFloat32Array([flags,r_t,r_len,m_t,m_h,m_time,m_side,across,drop,roll_t,roll_time,slide,held,stroke,moving,atts])
+
+func record_pose(id: int, pos: Vector3, yaw: float, pitch: float, lit: bool, clip: String, act := PackedFloat32Array()) -> void:
 	if not team.has(id) or not pos.is_finite() or not is_finite(yaw) or not is_finite(pitch): return
 	var p: Dictionary = team[id]
 	if mission.stage>=Mission.OVER: return
@@ -1283,11 +1441,17 @@ func record_pose(id: int, pos: Vector3, yaw: float, pitch: float, lit: bool, cli
 	p.pitch = clampf(pitch,-1.55,1.55)
 	p.light = lit
 	p.clip = clip if clip in ["idle","walk","walk_hurt","run","knockdown","crawl","down_idle","crouch_walk"] else "idle"
+	# 0.75: the act, if it is one (nine finite numbers; 0.79: twelve; 0.84: sixteen).
+	if act.size()==9 or act.size()==12 or act.size()==SquadPose.ACT_SIZE:
+		var ok := true
+		for v in act: ok = ok and is_finite(v)
+		if ok: p.act = act
 	if p.hp<=0 and not p.clip in ["crawl","down_idle"]: p.clip = "down_idle"
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
-func send_pose(pos: Vector3,yaw: float,pitch: float,lit: bool,clip: String) -> void:
-	if multiplayer.is_server() and active: record_pose(multiplayer.get_remote_sender_id(),pos,yaw,pitch,lit,clip)
+func send_pose(pos: Vector3,yaw: float,pitch: float,lit: bool,clip: String,act: PackedFloat32Array) -> void:
+	if not is_inside_tree(): return
+	if multiplayer.is_server() and active: record_pose(multiplayer.get_remote_sender_id(),pos,yaw,pitch,lit,clip,act)
 
 func send_state(final_state := false) -> void:
 	var zombies := {}
@@ -1307,10 +1471,12 @@ func send_state(final_state := false) -> void:
 
 @rpc("authority","call_remote","unreliable_ordered",2)
 func snapshot(packet: PackedByteArray) -> void:
+	if not is_inside_tree(): return
 	apply_snapshot(packet)
 
 @rpc("authority","reliable")
 func full_snapshot(packet: PackedByteArray) -> void:
+	if not is_inside_tree(): return
 	apply_snapshot(packet)
 
 const NEW_PER_SNAPSHOT := 4
@@ -1382,6 +1548,7 @@ func update_avatars() -> void:
 			a.replicated = true
 			avatars[id] = a
 		var a = avatars[id]
+		a.apply_gear(p.get("gear", []))
 		if is_bot(id) and multiplayer.is_server():
 			# The host moves it: drawn where it is, blended between physics ticks by the engine.
 			a.replicated = false
@@ -1390,7 +1557,28 @@ func update_avatars() -> void:
 		elif a.goal!=p.pos or a.goal_yaw!=float(p.yaw):
 			a.follow(p.pos,p.yaw)
 		a.flashlight(p.light,p.pitch)
-		a.carry(p.rifle)
+		# 0.84: the weapon they really hold (its own model, held as its kind is held); else the stock one of its kind.
+		var act: PackedFloat32Array = p.get("act",PackedFloat32Array())
+		var held := SquadHolds.id_at(int(act[12])) if act.size()>=SquadPose.ACT_SIZE else ""
+		a.carry_weapon(held if held!="" else ("ar15" if p.rifle else "glock17"))
+		a.fit_attachments(int(act[15]) if act.size()>=SquadPose.ACT_SIZE else 0)
+		# 0.75: the gun up, the reloads, the vault and the climb (scripts/coop/squad_pose.gd); hurt: the flinch.
+		a.squad_act(act,p.rifle,float(p.pitch),int(p.hp)<=0)
+		var was_hp := int(a.get_meta("seen_hp",int(p.hp)))
+		if int(p.hp)<was_hp and int(p.hp)>0:
+			# 0.84: from where the blow came (team[id].hit: the attacker's x, z, the health lost, a count).
+			var hit: Array = p.get("hit",[])
+			var side := randf_range(-1.0,1.0)
+			var back := 1.0
+			if hit.size()>=4 and is_finite(float(hit[0])):
+				var to: Vector3 = Vector3(float(hit[0]),0,float(hit[1]))-Vector3(a.global_position.x,0,a.global_position.z)
+				if to.length()>.05:
+					var local: Vector3 = a.global_basis.inverse()*to.normalized()
+					# (The figure faces -Z: a blow from ahead is local -Z; from its left, local -X.)
+					side = clampf(local.x,-1.0,1.0)
+					back = -signf(local.z) if absf(local.z)>.2 else .3
+			a.squad_hit(side,back,float(was_hp-int(p.hp)))
+		a.set_meta("seen_hp",int(p.hp))
 		# 0.53: always shown, however far, and how far (a fixed size on the screen, seen through walls).
 		var metres := int(round(main.player.global_position.distance_to(a.global_position))) if main.get("player")!=null else 0
 		var text: String = display_name(id)+"   "+("Down" if p.hp==0 else "%d HP"%p.hp)+"   %d m"%metres
@@ -1423,7 +1611,9 @@ func update_avatars() -> void:
 		elif a.caption.modulate!=TAG_COLOUR:
 			a.caption.modulate = TAG_COLOUR
 			a.caption.outline_modulate = Color(0,0,0,1)
-		if a.get_meta("shots",p.shots)!=p.shots: a.fire_flash(p.rifle)
+		# 0.84: every shot (a fast gun's two or three in one update played out at its own rate).
+		var fired := int(p.shots)-int(a.get_meta("shots",p.shots))
+		if fired>0: a.shots_fired(fired)
 		a.set_meta("shots",p.shots)
 		# 0.43: going down plays the fall first, then they lie there or crawl.
 		if p.hp<=0:
@@ -1441,6 +1631,7 @@ func _fired() -> void:
 
 @rpc("any_peer","reliable")
 func fire() -> void:
+	if not is_inside_tree(): return
 	if multiplayer.is_server() and active: mission.fired(multiplayer.get_remote_sender_id())
 
 ## A round from this peer's gun struck infected `key` on `bone`.
@@ -1457,6 +1648,7 @@ func report_corpse_hit(key: int, bone: String, point: Vector3, dir: Vector3, kno
 
 @rpc("any_peer","call_remote","reliable",3)
 func corpse_hit_report(key: int, bone: String, point: Vector3, dir: Vector3, knock: float, tear: float) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or not active: return
 	var f = mission.figure_of(key)
 	if f==null or not dir.is_finite() or not point.is_finite() or point.distance_to(f.where())>4.0: return
@@ -1466,12 +1658,14 @@ func corpse_hit_report(key: int, bone: String, point: Vector3, dir: Vector3, kno
 ## 0.41: the host's word that a part comes off one of them (or a piece is torn out of it), everywhere.
 @rpc("authority","call_local","reliable")
 func cut_all(key: int, bone: String, way: Vector3, knock: float, burst: bool, chunk_only: bool) -> void:
+	if not is_inside_tree(): return
 	if not active or mission==null: return
 	var f = mission.figure_of(key)
 	if f!=null: f.cut(bone,way,knock,burst,chunk_only)
 
 @rpc("any_peer","call_remote","reliable",3)
 func hit_report(key: int, bone: String, point: Vector3, dir: Vector3, dealt: float, knock: float, tear := -1.0) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or not active: return
 	var id := multiplayer.get_remote_sender_id()
 	var z = mission.enemies.get(key)
@@ -1483,6 +1677,7 @@ func hit_report(key: int, bone: String, point: Vector3, dir: Vector3, dealt: flo
 ## Everyone but the one who fired sees the hit: the blood and the jerk.
 @rpc("authority","call_local","unreliable_ordered",3)
 func struck(key: int, bone: String, point: Vector3, dir: Vector3, dealt: float, knock: float, shooter: int) -> void:
+	if not is_inside_tree(): return
 	if not active or shooter==local_id(): return
 	var z = mission.enemies.get(key)
 	if z==null or z.dead: return
@@ -1516,6 +1711,7 @@ func use_nearby() -> bool:
 
 @rpc("any_peer","reliable")
 func use(action: String) -> void:
+	if not is_inside_tree(): return
 	if multiplayer.is_server() and active: handle(multiplayer.get_remote_sender_id(),action)
 
 func handle(id: int,action: String) -> void:
@@ -1546,12 +1742,14 @@ func handle(id: int,action: String) -> void:
 
 @rpc("authority","call_local","reliable")
 func switch_door(path: String,opened: bool) -> void:
+	if not is_inside_tree(): return
 	var d = doors.get(path)
 	if d!=null and d.is_open()!=opened: d.toggle()
 
 ## 0.40: dead, everywhere at once: the body falls as a ragdoll, pushed the way the rounds went.
 @rpc("authority","call_local","reliable")
 func fallen(id: int, at: Vector3, kind: int, yaw: float, push := Vector3.ZERO, bone := "chest") -> void:
+	if not is_inside_tree(): return
 	if not active: return
 	var corpse = mission.enemies.get(id)
 	if corpse==null:
@@ -1576,6 +1774,7 @@ func speak_all(id: int, key: String) -> void:
 
 @rpc("authority","call_local","reliable",4)
 func speak(id: int, key: String, take: int) -> void:
+	if not is_inside_tree(): return
 	if active and voices!=null: voices.play(id,key,take)
 
 ## The local player picked a line from the voice menu.
@@ -1587,6 +1786,7 @@ func player_line(key: String) -> void:
 
 @rpc("any_peer","call_remote","reliable",4)
 func line(key: String) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or not active: return
 	var id := multiplayer.get_remote_sender_id()
 	if not team.has(id) or voices.takes(key)==0: return
@@ -1600,7 +1800,11 @@ func killed(id: int, _victim: int) -> void:
 	var b = _bot(id)
 	if b!=null and randf()<.35: bots.say(b,"kill",false,6.0)
 
-func hurt(id: int, _amount: int) -> void:
+func hurt(id: int, _amount: int, from := Vector3.INF) -> void:
+	# 0.84: where the blow came from, for the others to see them reel away from it (squad_pose.gd hit).
+	if team.has(id):
+		var was: Array = team[id].get("hit",[0.0,0.0,0,0])
+		team[id].hit = [from.x if from.is_finite() else INF,from.z if from.is_finite() else INF,_amount,int(was[3])+1]
 	var b = _bot(id)
 	if b!=null and team[id].hp>0 and team[id].hp<=Mission.MAX_HP*.55: bots.say(b,"hit",false,9.0)
 
@@ -1614,6 +1818,48 @@ func healed(id: int) -> void:
 
 func picked(_id: int, _what: String) -> void:
 	pass
+
+## 0.78 (host): a piece of gear or an attachment picked up by `id`: into their bag on their own game.
+func give_item(id: int, kind: String) -> void:
+	if is_bot(id): return
+	if id==local_id(): got_item(kind)
+	else: got_item.rpc_id(id,kind)
+
+## 0.78: into the bag; a bag that filled up meanwhile puts it back on the ground at your feet.
+@rpc("authority","reliable")
+func got_item(kind: String) -> void:
+	if not is_inside_tree(): return
+	var inv := InteriorInventory.current
+	var item := InteriorItems.from_drop(kind)
+	if inv==null or item.is_empty(): return
+	if inv.add(item)<0:
+		drop_item(kind)
+		notice("Your bag is full (%d)." % InteriorItems.BAG_SIZE)
+		return
+	var nm := InteriorItems.name_of(item)
+	if InteriorItems.is_gear(item) and int(item.r)>0: nm += " (%s)" % InteriorItems.RARITY_NAMES[int(item.r)]
+	notice(nm)
+
+## 0.78: an item out of the bag onto the ground where this player stands (the inventory's Drop; anyone can take it).
+## 0.80: or at `at` (the debug menu lays several in a spread before you; the host takes them within 4 m of you).
+func drop_item(kind: String, at := Vector3.INF) -> void:
+	if not active or mission==null: return
+	if not at.is_finite(): at = main.player.global_position-main.player.global_basis.z*.7
+	if multiplayer.is_server(): _drop_item_at(kind,at)
+	else: drop_item_report.rpc_id(1,kind,at)
+
+@rpc("any_peer","reliable")
+func drop_item_report(kind: String, at: Vector3) -> void:
+	if not is_inside_tree() or not multiplayer.is_server() or not at.is_finite(): return
+	var id := multiplayer.get_remote_sender_id()
+	if not team.has(id) or (team[id].pos as Vector3).distance_to(at)>4.0: return
+	_drop_item_at(kind,at)
+
+func _drop_item_at(kind: String, at: Vector3) -> void:
+	if InteriorItems.from_drop(kind).is_empty(): return
+	var g: Vector3 = mission.ground(at+Vector3.UP*.5)
+	mission.next_drop += 1
+	mission.drops[mission.next_drop] = [g if g.is_finite() else at,kind]
 
 ## The squad AI comes into the store with the players (the last stand starts once the players are in).
 func gather_bots(centre: Vector3) -> void:
@@ -1638,11 +1884,13 @@ func reward(id: int,what: String) -> void:
 ## The thrower tells everyone else: a grenade is in the air (they see it fly).
 @rpc("any_peer","call_remote","reliable",5)
 func grenade_out(id: String, from: Vector3, velocity: Vector3, fuse: float) -> void:
+	if not is_inside_tree(): return
 	if active and main.grenades!=null: main.grenades.remote_throw(id,from,velocity,fuse)
 
 ## The thrower's grenade went off: everyone else sees and hears it, and their own player takes the blast.
 @rpc("any_peer","call_remote","reliable",5)
 func grenade_boom(id: String, at: Vector3) -> void:
+	if not is_inside_tree(): return
 	if active and main.grenades!=null: main.grenades.remote_boom(id,at)
 
 ## A player caught in a blast (their own game measured it): the host takes it off their health.
@@ -1654,6 +1902,7 @@ func blast_hurt(amount: int, own := true) -> void:
 
 @rpc("any_peer","call_remote","reliable",5)
 func blast_report(amount: int) -> void:
+	if not is_inside_tree(): return
 	if multiplayer.is_server(): _blast(multiplayer.get_remote_sender_id(),amount)
 
 # ---------------------------------------------------------------- 0.53: Heavy-arm (scripts/coop/heavyarm.gd)
@@ -1666,6 +1915,7 @@ func report_boss_blast(amount: float, _at: Vector3) -> void:
 
 @rpc("any_peer","call_remote","reliable",3)
 func boss_blast_report(amount: float) -> void:
+	if not is_inside_tree(): return
 	if multiplayer.is_server() and active: _boss_blast(multiplayer.get_remote_sender_id(),clampf(amount,0.0,500.0))
 
 func _boss_blast(id: int, amount: float) -> void:
@@ -1675,6 +1925,7 @@ func _boss_blast(id: int, amount: float) -> void:
 ## A round into one of the fuel drums at the rear gate.
 @rpc("any_peer","call_remote","reliable",3)
 func barrel_report(i: int, damage: float) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or not active or mission.escape==null or mission.escape.fight==null: return
 	var id := multiplayer.get_remote_sender_id()
 	if team.has(id) and int(team[id].hp)>0: mission.escape.fight.barrel_hit(id,i,clampf(damage,0.0,200.0))
@@ -1682,6 +1933,7 @@ func barrel_report(i: int, damage: float) -> void:
 ## Struck by Heavy-arm: thrown (each game moves its own player), the lens shaken.
 @rpc("authority","call_local","reliable")
 func knocked(id: int, push: Vector3) -> void:
+	if not is_inside_tree(): return
 	if not active or id!=local_id() or main.get("player")==null: return
 	main.player.throw_back(push)
 	main.player.jolt(.09)
@@ -1699,6 +1951,7 @@ func _blast(id: int, amount: int) -> void:
 
 @rpc("authority","reliable")
 func supplies(what: String) -> void:
+	if not is_inside_tree(): return
 	var gun: InteriorGun = main.story.gun
 	match what:
 		"grenade":
@@ -1739,12 +1992,14 @@ func personal(id: int,message: String) -> void:
 
 @rpc("authority","reliable")
 func notice(message: String) -> void:
+	if not is_inside_tree(): return
 	hud_message = message
 	hud_until = Time.get_ticks_msec()+3500
 	var menu: Node = main.get_node_or_null("DebugMenu")
 	if menu!=null and bool(menu.get("open")): menu.show_reply(message)
 
 func _process(delta: float) -> void:
+	if not _rewind.is_empty(): _rewind_tick()
 	_upnp_check()
 	if is_instance_valid(_preview_pivot):
 		_preview_pivot.rotation.y += delta * 0.55
@@ -1774,7 +2029,7 @@ func _process(delta: float) -> void:
 		if not last_results: results()
 		return
 	# 0.43: down is not frozen any more: the player crawls (slowly, low, no gun) toward help.
-	main.player.playing = not local_menu and not chatting and not _debug_open()
+	main.player.playing = not local_menu and not chatting and not _debug_open() and not _inventory_open()
 	main.player.downed = p.hp<=0
 	if p.hp<=0 and main.story.gun.drawn: main.story.gun.holster()
 	if main.story.flashlight.on: tutorial = false
@@ -1892,6 +2147,7 @@ func _prop_push(body: RigidBody3D, point: Vector3, toward: Vector3, speed: float
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
 func push_props(data: PackedFloat32Array) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or not active or mission==null or mission.school==null: return
 	var id := multiplayer.get_remote_sender_id()
 	if not team.has(id) or int(team[id].hp)<=0: return
@@ -1990,15 +2246,191 @@ func _input(event: InputEvent) -> void:
 			_g_down = -1.0
 			_g_dropped = false
 
+# ---------------------------------------------------------------- 0.71: rewinding the run (debug, back and forth)
+
+## 0.71: a debug jump back (mission.jump_way "rebuild"), or a map jump into a place the run has put away, builds the
+## world again: what a run puts away behind it (chapter one's meshes, the mart, the college, Outer Street) cannot be put
+## back where it stood. Every game in the squad reloads its scene; the connection is kept across it (the multiplayer
+## peer belongs to the tree, and the relay's line and the router's port are carried over); the host starts the same
+## squad again and jumps forward to the place, everything before it settled as a forward jump settles it. A map jump
+## comes back to the mission point the run was at, with every boss as he was (`keep_bosses`) and nothing put away
+## (`mission.keep_all`). `carry` is what crosses the reload.
+const CARRY_META := "coop_rewind"
+## (Kept on the Engine, which outlives every scene: a script's static vars could go with its last user.)
+func _carry() -> Dictionary: return Engine.get_meta(CARRY_META, {}) if Engine.has_meta(CARRY_META) else {}
+func _drop_carry() -> void:
+	if Engine.has_meta(CARRY_META): Engine.remove_meta(CARRY_META)
+var _rewind := {}
+var _rewind_hello := 0.0
+const REWIND_WAIT := 60.0
+
+## Host: rebuild the world and jump to `place` (then run `then`, debug commands, for `asked_by`).
+func rewind(place: String, then: Array, asked_by: int, map_jump: bool, bosses: Dictionary) -> void:
+	if not multiplayer.is_server() or not active or not _carry().is_empty(): return
+	var t := team.duplicate(true)
+	print("INTERIOR_COOP_REWIND %s to %s (map jump %s)" % ["rebuilding", place, str(map_jump)])
+	rewind_now.rpc(place, then, t, run_seed, mode, harmless, asked_by, map_jump, bosses, int(mission.stage))
+
+@rpc("authority","call_local","reliable")
+func rewind_now(place: String, then: Array, members: Dictionary, seed_value: int, game_mode: String, safe: bool, asked_by: int, map_jump: bool, bosses: Dictionary, from_stage: int) -> void:
+	if not is_inside_tree(): return
+	if not _carry().is_empty(): return
+	var menu: Node = main.get_node_or_null("DebugMenu")
+	Engine.set_meta(CARRY_META, {"place": place, "then": then, "team": members, "seed": seed_value, "mode": game_mode, "harmless": safe,
+		"asked_by": asked_by, "map": map_jump, "bosses": bosses, "from": from_stage, "server": multiplayer.is_server(),
+		"menu": menu.carry_out() if menu != null and menu.has_method("carry_out") else {},
+		"relay": relay, "upnp": _upnp, "upnp_port": _upnp_port, "public": public_endpoint, "party_log": party_log,
+		"look": [preferred, custom_outfit, custom_hair, custom_hair_color], "t": Time.get_ticks_msec()})
+	active = false
+	_close_chat()
+	# The relay's line goes on under the tree's root while the scene is built again.
+	if relay != null and relay.get_parent() == self:
+		remove_child(relay)
+		get_tree().root.add_child(relay)
+		relay._session = null
+	relay = null
+	_upnp = null
+	main._restart()
+
+func has_carry() -> bool: return not _carry().is_empty()
+
+## After the reload (every game, from interior.gd once its world is built): take up the carried connection; the host
+## waits for the squad's games to say they are back, the others say so until the host starts the run.
+func resume_rewind() -> void:
+	var c := _carry()
+	if c.is_empty(): return
+	peer = multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer == null or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		_drop_carry()
+		peer = null
+		note("The connection was lost while the world was being rebuilt.")
+		page()
+		return
+	var carried_relay = c.get("relay")
+	if carried_relay != null and is_instance_valid(carried_relay):
+		if relay != null and is_instance_valid(relay):
+			relay.queue_free()
+		carried_relay.get_parent().remove_child(carried_relay)
+		add_child(carried_relay)
+		relay = carried_relay
+		relay.setup(self)
+		relay.ready_changed.connect(_relay_changed)
+	_upnp = c.get("upnp")
+	_upnp_port = bool(c.get("upnp_port", false))
+	public_endpoint = c.get("public", {})
+	party_log = c.get("party_log", [])
+	team = c.team
+	mode = str(c.mode)
+	run_seed = int(c.seed)
+	harmless = bool(c.harmless)
+	var menu: Node = main.get_node_or_null("DebugMenu")
+	if menu != null and menu.has_method("carry_in"): menu.carry_in(c.get("menu", {}))
+	_rewind_screen("Rebuilding the world", "Waiting for the squad" if multiplayer.is_server() else "Waiting for the host")
+	if multiplayer.is_server():
+		var want := {}
+		for id: int in team:
+			if not is_bot(id) and id != 1: want[id] = true
+		_rewind = {"want": want, "until": Time.get_ticks_msec() + REWIND_WAIT * 1000.0}
+	else:
+		_rewind = {"client": true}
+		_rewind_hello = 0.0
+
+## Client: back after the reload (said until the host starts the run).
+@rpc("any_peer","reliable")
+func rewound() -> void:
+	if not is_inside_tree(): return
+	if not multiplayer.is_server() or _rewind.is_empty() or not _rewind.has("want"): return
+	(_rewind.want as Dictionary).erase(multiplayer.get_remote_sender_id())
+
+func _rewind_tick() -> void:
+	if _rewind.is_empty(): return
+	if _rewind.has("client"):
+		if active:
+			_rewind = {}
+			_drop_carry()
+			return
+		if Time.get_ticks_msec() * .001 >= _rewind_hello:
+			_rewind_hello = Time.get_ticks_msec() * .001 + .5
+			rewound.rpc_id(1)
+		return
+	var want: Dictionary = _rewind.want
+	for id: int in want.keys():
+		if not multiplayer.get_peers().has(id): want.erase(id)
+	if not want.is_empty() and Time.get_ticks_msec() < float(_rewind.until): return
+	# Anyone who did not come back in time is left out of the squad.
+	for id: int in want: team.erase(id)
+	# Everyone starts again where a run starts (the jump puts them at the place).
+	for id: int in team:
+		var slot := int(team[id].slot)
+		team[id].pos = main.player.position+Vector3([0,.55,-.55,.55,-.55][slot % 5],0,[0,0,0,.55,.55][slot % 5])
+	var c := _carry()
+	_rewind = {}
+	begin.rpc(team, run_seed, mode)
+	_rewind_jump.call_deferred(c)
+
+## Host: the run started again: on to the place (as `--coop-jump` does), then what was asked after it.
+func _rewind_jump(c: Dictionary) -> void:
+	for i in 30: await get_tree().physics_frame
+	_drop_carry()
+	if mission == null: return
+	mission.keep_all = bool(c.get("map", false))
+	if mission.keep_all: mission.flags.keep_all = true
+	var asked := int(c.get("asked_by", 1))
+	if not team.has(asked): asked = 1
+	# (0.78: replayed a stage a frame behind the jump screen: from the Rip Room it is nineteen of them.)
+	var reply: String = mission.debug_command(asked, "jump " + str(c.place), true)
+	if mission.stepping:
+		await mission.jumped
+		if mission == null or not is_inside_tree(): return
+		reply = mission.debug_note
+	if bool(c.get("map", false)): mission.keep_bosses(c.get("bosses", {}))
+	for line in c.get("then", []):
+		for i in 10: await get_tree().physics_frame
+		reply = mission.debug_command(asked, str(line))
+	var took := (Time.get_ticks_msec() - int(c.get("t", Time.get_ticks_msec()))) / 1000.0
+	var head := "Map jump" if bool(c.get("map", false)) else "Rewound to %s" % str(c.place)
+	var line_out := "%s (world rebuilt in %.1f s): %s" % [head, took, reply]
+	print("INTERIOR_COOP_REWIND done: %s" % line_out)
+	personal(asked, line_out)
+	var menu: Node = main.get_node_or_null("DebugMenu")
+	if menu != null and menu.has_method("log_line"): menu.log_line(line_out)
+
+## 0.78 (every game, from the host): a stepped debug jump's screen: the place, the stage it has reached, the bar.
+@rpc("authority","call_local","reliable")
+func jump_screen(title: String, caption: String, frac: float) -> void:
+	if not is_inside_tree(): return
+	_rewind_screen(title, caption)
+	_screen_fill.size.x = 440.0*clampf(frac,0.0,1.0)
+
+## The jump is done: the screen fades (a board's loading caught up after it holds it up again: `_catch_up`).
+@rpc("authority","call_local","reliable")
+func jump_screen_done() -> void:
+	if not is_inside_tree() or _chapter_screen==null or _catching: return
+	_screen_caption.text = "Ready"
+	_screen_fill.size.x = 440.0
+	_screen_time = 0.0
+
+## The chapter screen held up (black, a title, a line) while the squad's games are rebuilt.
+func _rewind_screen(title: String, caption: String) -> void:
+	_build_chapter_screen()
+	_screen_title.text = title
+	_screen_caption.text = caption
+	_screen_fill.size.x = 440.0
+	_screen_time = -1.0
+	_chapter_screen.get_child(0).modulate.a = 1.0
+	_chapter_screen.visible = true
+
 ## 0.49: the Q W E R T Y debug menu from any squad member: the host carries the action out for them.
 @rpc("any_peer","reliable")
 func debug_request(what: String, ahead: Vector3) -> void:
+	if not is_inside_tree(): return
 	if not multiplayer.is_server() or not active: return
 	var menu: Node = main.get_node_or_null("DebugMenu")
 	if menu!=null and ahead.is_finite(): menu.coop_as(multiplayer.get_remote_sender_id(),what,ahead)
 
 @rpc("authority","reliable")
 func debug_teleport(to: Vector3, yaw := INF) -> void:
+	if not is_inside_tree(): return
 	var menu: Node = main.get_node_or_null("DebugMenu")
 	if menu!=null and to.is_finite(): menu._teleport(to)
 	if yaw!=INF:
@@ -2035,6 +2467,11 @@ func _squad_rank(id: int, first: int) -> int:
 	if is_bot(id): return 3
 	return 1 if id==1 else 2
 
+## 0.78: the inventory holds the survivor still (and the pointer free) for as long as it is open.
+func _inventory_open() -> bool:
+	var inv_ui = main.get("inventory_ui")
+	return inv_ui!=null and bool(inv_ui.get("is_open"))
+
 func _debug_open() -> bool:
 	var menu: Node = main.get_node_or_null("DebugMenu")
 	return menu!=null and bool(menu.get("open"))
@@ -2065,7 +2502,7 @@ func _board_tick() -> void:
 			_catch_up_tick()
 			return
 		_catching = false
-	elif not want and not board_open and _past_a_board(): _catch_up()
+	elif not want and not board_open and not mission.stepping and _past_a_board(): _catch_up()
 	if want and not board_open:
 		board_open = true
 		_board_sig = ""
@@ -2124,8 +2561,21 @@ func _start_chapter_load() -> void:
 	var to_city := bool(mission.stage>=16 or bool(mission.flags.get("pilcst_out",false)))
 	# 0.68: across the long bridge: Outer Street put away and let go of, the hospital built and its people loaded.
 	var to_hospital := bool(mission.stage>=Mission.HOSPITAL or bool(mission.flags.get("bridge_out",false)))
-	_load_key = "hospital" if to_hospital else ("city" if to_city else "backstreets")
-	if to_hospital:
+	# 0.73: through Doctor Louie's door: the hospital put away and let go of, the Rip Room built, its runners loaded.
+	var to_rip := bool(mission.stage>=Mission.RIPROOM or bool(mission.flags.get("rip_out",false)))
+	_load_key = "riproom" if to_rip else ("hospital" if to_hospital else ("city" if to_city else "backstreets"))
+	if to_rip:
+		_load_title = "The Rip Room"
+		_load_steps.append(["Putting the hospital away",_step_leave_hospital])
+		_load_steps.append(["Letting go of the hospital",_step_free])
+		_load_steps.append(["Building the Rip Room",_step_riproom])
+		for path: String in mission.riproom_assets():
+			_load_steps.append(["Loading the Rip Room",_load_one.bind(path)])
+		_load_steps.append(["Building the Rip Room",_step_premap_riproom])
+		_load_steps.append(["Warming up",_warm_up])
+		_load_steps.append(["Warming up",_cool_down])
+		_load_steps.append(["Warming up",_warm_district.bind("riproom")])
+	elif to_hospital:
 		_load_title = "Davao Central Laboratory"
 		_load_steps.append(["Putting Outer Street away",_step_leave_outer])
 		_load_steps.append(["Letting go of Outer Street",_step_free])
@@ -2135,6 +2585,7 @@ func _start_chapter_load() -> void:
 		_load_steps.append(["Building the hospital",_step_premap_hospital])
 		_load_steps.append(["Warming up",_warm_up])
 		_load_steps.append(["Warming up",_cool_down])
+		_load_steps.append(["Warming up",_warm_district.bind("hospital")])
 	elif to_city:
 		_load_title = "Outer Street"
 		_load_steps.append(["Putting the college away",_step_clean])
@@ -2172,6 +2623,9 @@ func _step_outer_street() -> void: mission.build_outer_street()
 func _step_leave_outer() -> void: mission.leave_outer_street()
 func _step_hospital() -> void: mission.build_hospital()
 func _step_premap_hospital() -> bool: return mission.premap_hospital()
+func _step_leave_hospital() -> void: mission.leave_hospital()
+func _step_riproom() -> void: mission.build_riproom()
+func _step_premap_riproom() -> bool: return mission.premap_riproom()
 func _step_premap_outer() -> bool: return not multiplayer.is_server() or mission.premap_outer_board()
 func _step_none() -> void: pass
 func _step_shut() -> void: mission.shut_front()
@@ -2200,6 +2654,7 @@ func _chapter_load_tick() -> void:
 
 ## 0.55: the run is past the mart's board (stage 8 on) and this game never loaded for it: a debug jump.
 func _past_a_board() -> bool:
+	if mission.stage==Mission.RIPROOM: return not chapters_loaded.has("riproom")
 	if mission.stage>=Mission.HOSPITAL and mission.stage<Mission.OVER: return not chapters_loaded.has("hospital")
 	if mission.stage>=16 and mission.stage<Mission.OVER: return not chapters_loaded.has("city")
 	return mission.stage>=8 and mission.stage<16 and not chapters_loaded.has("backstreets") and not bool(mission.flags.get("pilcst_out",false))
@@ -2245,6 +2700,60 @@ func _warm_up() -> void:
 		(node as Node3D).global_position = camera.global_position-camera.global_basis.z*(3.0+float(i%4))+camera.global_basis.x*(float(i%5)-2.0)*.6
 		_warm.append(node)
 		i += 1
+
+## 0.77: the district just built, drawn once from the inside behind the board: a camera of its own in the middle of
+## each of its parts, four ways round, every part shown and nothing streamed out. A phone's renderer readies a shader
+## the first time it draws it with those lights: the hospital's ground floor was 30-80 ms frames on the way in
+## (tests/playthrough.gd --perf in phone mode). One view a frame (the step answers false until the last).
+var _warm_cam: Camera3D
+var _warm_prev: Camera3D
+var _warm_views: Array = []
+var _warm_shown: Array = []
+func _warm_district(which: String) -> bool:
+	var place = mission.riproom if which == "riproom" else mission.hospital
+	if place == null or not is_instance_valid(place): return true
+	if _warm_cam == null:
+		_warm_views.clear()
+		_warm_shown.clear()
+		for r: Node3D in place.roots:
+			if not is_instance_valid(r) or r.is_queued_for_deletion(): continue
+			var box := AABB()
+			var first := true
+			for g in r.find_children("*", "GeometryInstance3D", true, false):
+				var gb: AABB = (g as GeometryInstance3D).global_transform * (g as GeometryInstance3D).get_aabb()
+				if gb.size.length() > 200.0: continue
+				box = gb if first else box.merge(gb)
+				first = false
+			if first: continue
+			var eye := box.get_center()
+			eye.y = minf(box.end.y - .5, box.position.y + 1.7)
+			for k in 4: _warm_views.append(Transform3D(Basis(Vector3.UP, k * PI * .5), eye))
+		place.set_meta("hold_view", true)
+		for r: Node3D in place.roots:
+			if is_instance_valid(r):
+				_warm_shown.append([r, r.visible])
+				r.visible = true
+		if place.streamer != null: place.streamer.enabled = false
+		if place.streamer != null: place.streamer.all_in()
+		_warm_prev = get_viewport().get_camera_3d()
+		_warm_cam = Camera3D.new()
+		_warm_cam.fov = 100.0
+		_warm_cam.far = 400.0
+		main.add_child(_warm_cam)
+		_warm_cam.make_current()
+	if not _warm_views.is_empty():
+		_warm_cam.global_transform = _warm_views.pop_front()
+		return false
+	# Done: the view and the ring back as they were (the district's `_view` sets its parts again next frame).
+	for pair: Array in _warm_shown:
+		if is_instance_valid(pair[0]): (pair[0] as Node3D).visible = pair[1]
+	_warm_shown.clear()
+	place.remove_meta("hold_view")
+	if place.streamer != null: place.streamer.enabled = true
+	if _warm_prev != null and is_instance_valid(_warm_prev): _warm_prev.make_current()
+	_warm_cam.queue_free()
+	_warm_cam = null
+	return true
 
 func _cool_down() -> void:
 	for n in _warm:
@@ -2378,7 +2887,11 @@ func _load_line(parent: Control, line: String, fraction: float) -> void:
 
 func build_overlay(kind: String) -> void:
 	if kind=="coop_board":
-		if bool(mission.flags.get("bridge_out",false)):
+		if bool(mission.flags.get("rip_out",false)):
+			# 0.73: through Doctor Louie's door on the hospital's roof.
+			main.menu_content.add_child(main._label("Davao Central Laboratory",34))
+			main.menu_content.add_child(main._label("Through Doctor Louie's door. Next: the Rip Room.",20))
+		elif bool(mission.flags.get("bridge_out",false)):
 			main.menu_content.add_child(main._label("Outer Street",34))
 			main.menu_content.add_child(main._label("Across the long bridge. Next: Davao Central Laboratory.",20))
 		elif bool(mission.flags.get("pilcst_out",false)):

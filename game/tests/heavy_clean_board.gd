@@ -24,7 +24,7 @@ func frames(count: int) -> void:
 	for i in count: await physics_frame
 
 func kill_at(at: Vector3) -> void:
-	var z = m.spawn(m.ground(o + at), false)
+	var z = m.spawn_exact(m.ground(o + at), false)
 	if z == null: return
 	await frames(2)
 	var key := -1

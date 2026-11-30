@@ -64,7 +64,7 @@ func run() -> void:
 	var door: Vector3 = o + m.Street.BACK_DOOR + Vector3(0, 0, .9)
 	var back: Array = []
 	for i in 3:
-		var z = m.spawn(m.ground(door + Vector3(-.6 + i * .6, 0, .4 + i * .3)))
+		var z = m.spawn_exact(m.ground(door + Vector3(-.6 + i * .6, 0, .4 + i * .3)))
 		z.back = true
 		back.append(z)
 	# A table braced against it inside, as players do.
@@ -104,7 +104,7 @@ func run() -> void:
 	siege()
 	m.wave_left = 0
 	m.back_left = 0
-	var far = m.spawn(m.ground(o + Vector3(0, 0, 8.0)), true)
+	var far = m.spawn_exact(m.ground(o + Vector3(0, 0, 8.0)), true)
 	check(far != null, "C: a sleeper up the street")
 	var c_end := await until(func(): return m.stage == 6, 60 * 22)
 	check(c_end, "C: after 15 s out of the mart it is let go and the siege ends (stage %d)" % m.stage)

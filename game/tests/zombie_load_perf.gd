@@ -659,7 +659,7 @@ func _coop_spawn_many(count: int) -> int:
 		var at: Vector3 = m.ground(stand + Vector3(randf_range(-4.5, 4.5), 0, 10 + (tries % 40) * .9 + randf_range(-.3, .3)))
 		if not at.is_finite():
 			continue
-		if m.spawn(at) != null:
+		if m.spawn_exact(at) != null:
 			made += 1
 		if made % 6 == 5:
 			await process_frame

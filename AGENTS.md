@@ -14,8 +14,10 @@ phones is the bar for every change, not a polish pass at the end.
   its dead and infected freed, its meshes let go of (`mission._soft_unload(..., sliced = true)` during play, or in
   one go behind a chapter screen). A new area is not finished until it has its seal and its unload. Current seals:
   the Old Salmonan gate (chapter one, `_road_seal_check`), the mart's shutter (board), the service gate (backstreets),
-  Rommel's gate (`school_shut`), PILCST's rear gate (city board). Outer Street hides its districts by viewpoint
-  (`outer_street._view`).
+  Rommel's gate (`school_shut`), PILCST's rear gate (city board), the far bank's checkpoint gate (hospital board), the
+  hospital's lockdown shutter, stairwell fire door and third-floor hatch, Doctor Louie's door (Rip Room board), the
+  Rip Room's four stair shutters (`riproom.gd` `_put_away`, colliders included). Outer Street, the hospital and the
+  Rip Room hide their parts by viewpoint (`_view`).
 - **Ahead is not built until it is needed.** Districts ahead are built or woken at a chapter board or just before the
   squad reaches them (`wake_ahead`, `build_outer_street`), never at the start of the run.
 - **No frame carries bulk work.** Spawns made in bulk go through `mission.later` (a few a tick); unloads are sliced
@@ -23,7 +25,31 @@ phones is the bar for every change, not a polish pass at the end.
   would take more than a couple of milliseconds at once is split or moved behind a loading screen.
 - **Never by cutting physics, gore or AI.** Ragdolls, bodies, hit boxes, wounds, blood amounts, AI tick rates and
   the physics rate are untouchable. Frame rate comes from drawing, processing and loading less of what is not now.
-- **Measure before and after.** `tests/coop_perf_sweep.gd` walks the whole run (rendered, uncapped) and prints fps,
+- **Only the near is drawn (0.77, the stream ring; 0.81, the world ring).** One ring on every peer (main's `stream`,
+  `scripts/stream_world.gd`) covers every district from the courtyard on: chapter one's town (`town`, from boot),
+  Store Road and the mart (`street`), the backstreets, PILCST (`school`), Outer Street (`outer`), the hospital, the Rip
+  Room. A district joins it once it stands (`stream.add(label, roots, skip)`, mission `_stream_add`, outer_kit
+  `stream_start`; indexed a slice a frame, or in one go behind a board) and leaves it at the seal that puts it away
+  (`_stream_drop`, `stream_stop`; what is out stays out). Drawn detail is grouped in 12 m cells by size and taken out
+  of the renderer (`RenderingServer.instance_set_visible`, never the node's `visible`, never the layers: 0.77's layers
+  left lights paired with nothing and could crash) past a share of the radius from each peer's own camera (radius by
+  quality 32/40/52/70 m, phones 32; clutter under 0.5 m at 0.6 of it, under 1.5 m at 1, under 4 m at 1.6, 4-12 m and
+  anything that glows at 3x; signs at 1.6 or more). A teleport refills the cells round the new spot at once; smoke and
+  sparks out of reach stop being worked out. The ring also holds the shadow budget: under Ultra nothing under 0.5 m or
+  lying flat throws a shadow, and every district lamp's shadow ends at 14/19/24/38 m by quality (`SHADOW_FADE`).
+  Walls, floors and ceilings (pieces over 12 m), bodies, figures and colliders are never streamed. A new district joins
+  the ring and leaves it at its seal. `--no-stream` and the debug menu's Player > "Draw everything" switch it off; the
+  Stats page shows its counts.
+- **Every search has a deadline.** A path search (`nav.path`) on a host tick sets `nav.search_deadline` (3-4 ms) and
+  keeps its old way when it runs out (`search_aborted`): the infected's chase, the squad AI, the doctors, Doctor Lucky.
+  Changed ground (`nav.forget_box`) is re-linked in the waypoint graph's own budget, never in the tick that changed it.
+  A search that keeps running out of time is not retried every few ticks (0.81: the squad AI waits twice as long after
+  each one in a row, up to a second: a bot set on a rifle on top of the soldiers' crates was 3-4 ms of every tick). The
+  host's background reading of the ground (read-ahead, waypoint graph) takes frames without a physics step first.
+- **Measure before and after.** For the hospital and the Rip Room, `tests/playthrough.gd --perf` walks it on foot
+  (rendered, uncapped, every frame logged; `--boot` the EXE's boot files read first, `--tick-trace` the host tick's
+  long parts) and `python -I tools/walk_perf.py <out>/perf_walk.jsonl` sums it up per leg with every spike and where.
+  `tests/coop_perf_sweep.gd` walks the whole run (rendered, uncapped) and prints fps,
   1% low, worst frame, draw calls and where the long frames went; run it on PC (Forward+, High, 1920x1080) and in
   phone mode (`--rendering-method gl_compatibility -- --mobile-test --render-size=1600x720 --quality=0`). Targets:
   PC median ≥ 144 fps and no frame over 25 ms; phone mode a steady 60 with no frame over 33 ms. Report the numbers

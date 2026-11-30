@@ -231,6 +231,13 @@ func build(town: Node3D) -> void:
 	stats["instanced"] = inst[0]
 	stats["instanced_draws"] = inst[1]
 	InteriorLoadClock.mark("canal: instanced %d models into %d draws" % [inst[0], inst[1]])
+	# 0.72: the kit's and the builder's batches (a mesh per material per 24 m; 83 materials seen from the bridge, most
+	# alike but for their colour) merged by everything but the colour: scripts/mesh_merge.gd.
+	var merged: Array = (preload("res://scripts/mesh_merge.gd")).merge(self, ["Canal kit - ", "Canal - "], "Canal merged")
+	stats["merged"] = merged
+	# (And each body's own parts: a slatted crate was thirteen draws, a warren door's planks a draw each.)
+	stats["merged_bodies"] = (preload("res://scripts/mesh_merge.gd")).merge_bodies(self)
+	InteriorLoadClock.mark("canal: merged %d meshes (%d surfaces) into %d draws" % merged)
 	stats["triangles"] = b._stats.triangles_added
 	stats["bulbs"] = bulbs.size()
 	set_meta("counts", stats)
@@ -412,8 +419,11 @@ func _model(path: String, p: Vector3, scale: float, yaw: float, label: String, c
 	var foliage := "plant" in label or "Fern" in label or "Reed" in label or "tree" in label or "Bamboo" in label or "Shrub" in label
 	InteriorModelKit.prepare_instance(node, 2, 0.0 if collision else 90.0, true, foliage)
 	if collision:
-		var bounds := InteriorModelKit.bounds_in(node, self)
-		_solid(label + " body", bounds.get_center(), bounds.size * Vector3(.85, 1, .85), "metal" if "drum" in label.to_lower() else "wood")
+		# (0.71: fitted to the model as it stands; the axis-aligned box of a turned tricycle stood out past it.)
+		var fitted := InteriorModelKit.fit_box(solids, node, .04)
+		fitted.name = (label + " body").validate_node_name()
+		fitted.set_meta("surface", "metal" if "drum" in label.to_lower() else "wood")
+		stats.colliders += 1
 	stats.models += 1
 	return node
 
@@ -657,6 +667,9 @@ func _catwalk() -> void:
 			var gi := ground(CAT_IN - .25, z) - .2
 			b._rod(Vector3(outer.x + rng.randf_range(-.05, .05), go, outer.z), outer, .05, "rust", 7)
 			b._rod(Vector3(inner.x, gi, inner.z), inner, .06, "wood", 6)
+			# (0.71: the stilts stop a body walking under the catwalk.)
+			_solid("Catwalk stilt", Vector3(outer.x, (go + outer.y) * .5, outer.z), Vector3(.12, outer.y - go, .12), "metal")
+			_solid("Catwalk stilt", Vector3(inner.x, (gi + inner.y) * .5, inner.z), Vector3(.14, inner.y - gi, .14), "wood")
 			b._rod(Vector3(outer.x, go + .4, outer.z), Vector3(inner.x, CATWALK - .3, inner.z), .018, "rust", 4)
 			if z2 < CAT_END - 1: b._rod(Vector3(outer.x, go + .3, outer.z), at(CAT_OUT + .05, CATWALK - .25, z + 2.4), .018, "rust", 4)
 		post_index += 1
@@ -775,6 +788,13 @@ func _road_bridge() -> void:
 				_decal(Vector3((x + x2) * .5, FLOOR + .45, z + side * .13), Vector3(0, 0, side), rng.randf_range(.9, 1.6))
 			x = x2
 		_solid("Bridge rail guard", Vector3(cx, FLOOR + .8, z), Vector3(xb - xa, 1.6, .25), "concrete")
+		# 0.71: and the guard is drawn: a steel rail along the whole bridge at its height (over the broken spans
+		# too), on posts every two metres.
+		b._rod(Vector3(xa, FLOOR + 1.55, z), Vector3(xb, FLOOR + 1.55, z), .025, "rust", 6)
+		var gp := xa + .2
+		while gp < xb:
+			b._rod(Vector3(gp, FLOOR, z), Vector3(gp, FLOOR + 1.55, z), .022, "rust", 6)
+			gp += 2.0
 	# The underside: stained soffit, hanging roots and a nest of abandoned cable.
 	for i in 6:
 		var p := Vector3(rng.randf_range(xa + 6, xb - 4), FLOOR - .62, rng.randf_range(z0 + .3, z1 - .3))
@@ -951,7 +971,8 @@ func _lane() -> void:
 			z = 21.4
 		var p := at(BACK_U + rng.randf_range(.05, .2), FLOOR, z)
 		var height := rng.randf_range(1.7, 2.4)
-		_box("Tin fence sheet", p + Vector3(0, height * .5, 0), Vector3(.03, height, rng.randf_range(.75, .9)), "roof" if rng.randf() < .7 else "tin", false, "metal", Basis(Vector3.FORWARD, rng.randf_range(-.06, .06)) * east_basis(z))
+		# (0.71: a fence: solid.)
+		_box("Tin fence sheet", p + Vector3(0, height * .5, 0), Vector3(.03, height, rng.randf_range(.75, .9)), "roof" if rng.randf() < .7 else "tin", true, "metal", Basis(Vector3.FORWARD, rng.randf_range(-.06, .06)) * east_basis(z))
 		z += rng.randf_range(.7, .85)
 	for i in 14:
 		var zz := rng.randf_range(Z_SOUTH + 3, 54)
@@ -1231,6 +1252,21 @@ func _bounds() -> void:
 	# The street-A mouth: a wider gap in the old boundary, flanked by fence ends.
 	_solid("Ravine north void", at(-4, FLOOR + 2, Z_NORTH + 1.4), Vector3(22, 12, .6), "concrete")
 	_solid("Ravine south void", at(-4, FLOOR + 2, Z_SOUTH - 1.4), Vector3(22, 12, .6), "concrete")
+	# 0.71: what closes the ravine at either end is drawn: a welded-mesh fence across it from the water to well over
+	# the bank (as high as a body can reach off the floodwall's ramp), on posts, with a top rail. Each was a wall of
+	# nothing.
+	b._materials["canal mesh"] = InteriorBoxKit.mesh_material(Color(.55, .52, .46))
+	var u0 := -15.0
+	var u1 := 7.0
+	var fy0 := FLOOR - 5.0
+	var fy1 := FLOOR + 6.5
+	for fz: float in [Z_NORTH + 1.4, Z_SOUTH - 1.4]:
+		_box("Ravine end fence", (at(u0, fy0, fz) + at(u1, fy1, fz)) * .5, Vector3(u1 - u0, fy1 - fy0, .02), "canal mesh")
+		var pu := u0
+		while pu <= u1 + .01:
+			_box("Ravine end fence post", at(pu, (fy0 + fy1) * .5, fz), Vector3(.08, fy1 - fy0, .08), "rust")
+			pu += 2.4
+		_box("Ravine end fence rail", at((u0 + u1) * .5, fy1, fz), Vector3(u1 - u0, .07, .07), "rust")
 
 # ------------------------------------------------------------------------------------------------ lights
 

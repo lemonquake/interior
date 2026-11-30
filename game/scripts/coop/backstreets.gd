@@ -58,11 +58,11 @@ const STYLE := [
 	{"walls": ["red_brick|#8a7f84", "brick_wall_02|#7f8590", "weathered_plank_siding|#7d8a96", "concrete_block_wall|#8f949c"], "floors": [3, 4], "lamp": Color(.75, .95, 1.0), "glass": "#cfe8ff"},
 ]
 const SIGNS := [
-	["PAWNSHOP", "BAKERY • PANADERIA", "LAUNDRY SHOP", "REPAIR • ELECTRONICS"],
-	["BOTIKA NG BAYAN", "SARI-SARI", "KARINDERYA", "ROLLING STORE", "BIGASAN"],
-	["AVENIDA ARCADE", "TAILORING", "E-LOAD DITO", "CELLPHONE REPAIR", "BARBERSHOP", "SALON"],
-	["LECHON MANOK", "INTERNET CAFÉ", "SPA • MASSAGE", "PRINTING"],
-	["WATER REFILLING", "SARI-SARI", "DENTAL CLINIC"],
+	["PAWNSHOP", "BAKERY", "LAUNDRY SHOP", "REPAIR • ELECTRONICS"],
+	["PHARMACY", "GENERAL STORE", "EATERY", "ROLLING STORE", "RICE DEALER"],
+	["AVENIDA ARCADE", "TAILORING", "E-LOAD HERE", "CELLPHONE REPAIR", "BARBERSHOP", "SALON"],
+	["ROAST CHICKEN", "INTERNET CAFÉ", "SPA • MASSAGE", "PRINTING"],
+	["WATER REFILLING", "GENERAL STORE", "DENTAL CLINIC"],
 	["HARDWARE", "AUTO PARTS", "WELDING SHOP"],
 ]
 
@@ -151,7 +151,21 @@ func _nearest_stretch(at: Vector3) -> int:
 func _material(id: String) -> StandardMaterial3D:
 	if _mats.has(id): return _mats[id]
 	var m: StandardMaterial3D
-	if id.begins_with("wet:"):
+	if id.begins_with("poster|"):
+		# 0.81 (owner, a phone screenshot: "glitched texture in backstreets"): the old posters were flat blocks of one
+		# dull colour on the brick, and read as a patch where the wall's texture had failed. Now they are paper: the
+		# project's weathered, pasted-over paper (assets/horror_textures/props/discarded_paper.png), laid on in world
+		# space, tinted a little per poster.
+		m = StandardMaterial3D.new()
+		m.resource_name = "Old poster"
+		m.albedo_texture = load("res://assets/horror_textures/props/discarded_paper.png")
+		m.albedo_color = Color(id.get_slice("|", 1))
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE * 1.3
+		m.roughness = .95
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	elif id.begins_with("wet:"):
 		m = (s.material(id.trim_prefix("wet:")) as StandardMaterial3D).duplicate()
 		m.roughness = .3
 		m.metallic_specular = .65
@@ -174,6 +188,15 @@ func bx(at: Vector3, size: Vector3, id: String, collide := false, basis := Basis
 		c.shape = b
 		c.transform = Transform3D(basis, local)
 		_bodies[i].add_child(c)
+
+## 0.71: a collider alone in stretch `i`'s body (what is drawn round, a pole, a barrel).
+func _solid_in(i: int, at: Vector3, size: Vector3) -> void:
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = size
+	c.shape = b
+	c.position = at - _roots[i].position
+	_bodies[i].add_child(c)
 
 func cyl(at: Vector3, radius: float, h: float, id: String, basis := Basis.IDENTITY, sides := 10, stretch := -1) -> void:
 	var i := stretch if stretch >= 0 else stretch_at(at)
@@ -249,6 +272,8 @@ func label(at: Vector3, words: String, height: float, yaw: float, color := Color
 
 func place(path: String, at: Vector3, yaw_deg := 0.0, scale := 1.0) -> Node3D:
 	var n: Node3D = InteriorModelKit.place(self, path, at, yaw_deg, scale, "bottom", Vector3.ZERO)
+	# (0.71: drawn solid, solid where it is drawn.)
+	InteriorModelKit.fit_if_solid(_bodies[stretch_at(at)], n, path)
 	if n != null:
 		for g in n.find_children("*", "GeometryInstance3D", true, false):
 			(g as GeometryInstance3D).visibility_range_end = 70.0
@@ -441,7 +466,7 @@ func _blank(p: Callable, u: float, width: float, facing: Basis, stretch: int) ->
 		bx(p.call(u - .3, 1.6, .08), Vector3(.08, 3.2, .08), "#5a5f5c", false, facing, stretch)
 		bx(p.call(u + .2, 1.6, .08), Vector3(.06, 3.2, .06), "#3a3d3a", false, facing, stretch)
 	else:
-		bx(p.call(u, 1.5, .015), Vector3(minf(width - .6, .7), .5, .01), ["#6f6650", "#7a7062", "#5f6a72"][rng.randi() % 3], false, facing * Basis(Vector3.FORWARD, rng.randf_range(-.08, .08)), stretch)
+		bx(p.call(u, 1.5, .015), Vector3(minf(width - .6, .7), .5, .01), ["poster|#d8ccb0", "poster|#c9bea6", "poster|#b8c0c2"][rng.randi() % 3], false, facing * Basis(Vector3.FORWARD, rng.randf_range(-.08, .08)), stretch)
 
 ## A zig-zag of steel landings and stairs up the front (the New York photo).
 func _fire_escape(p: Callable, w: float, floors: int, stretch: int) -> void:
@@ -522,6 +547,8 @@ func _pole(at: Vector3, inward: Vector3, colour: Color, stretch: int, k: int) ->
 	var base := Vector3(at.x, 0, at.z)
 	var wood := stretch == 5
 	cyl(base + Vector3.UP * 4.6, .16 if not wood else .13, 9.2, "concrete_wall_008|#9a9890" if not wood else "dark_wooden_planks|#5b4b3b", Basis.IDENTITY, 10, stretch)
+	# (0.71: the pole stops a body.)
+	_solid_in(stretch, base + Vector3.UP * 1.5, Vector3(.3, 3.0, .3))
 	var across := Vector3(inward.z, 0, inward.x)
 	bx(base + Vector3.UP * 8.4, Vector3(1.8, .1, .1) if absf(across.x) > .5 else Vector3(.1, .1, 1.8), "dark_wooden_planks|#4b3b2b", false, Basis.IDENTITY, stretch)
 	bar(base + Vector3.UP * 6.2, base + Vector3.UP * 6.5 + inward * 1.6, .05, "#3a3b37", stretch)
@@ -713,7 +740,7 @@ func _road_glimpses() -> void:
 	# The jeepney wedged across the pole street's side road, and the cars behind it.
 	place("street/jeepney", Vector3(39.0, 0, 353.0), 90.0)
 	for k in 2:
-		bx(Vector3(37.5 + k * .3, .7, 351.2 + k * 3.6), Vector3(1.8, 1.4, 4.2), ["#2a3550", "#6a6d70"][k], false, Basis(Vector3.UP, .4 - k * .7), 4)
+		bx(Vector3(37.5 + k * .3, .7, 351.2 + k * 3.6), Vector3(1.8, 1.4, 4.2), ["#2a3550", "#6a6d70"][k], true, Basis(Vector3.UP, .4 - k * .7), 4)
 	var sounds := [["res://assets/audio/sfx/siren_wail.ogg", Vector3(60, 4, 250), -6.0, 40.0], ["res://assets/audio/siege/groan_b.ogg", Vector3(56, 2, 190), -2.0, 14.0],
 		["res://assets/audio/siege/groan_c.ogg", Vector3(46, 2, 353), -2.0, 14.0], ["res://assets/audio/siege/rattle.ogg", Vector3(56, 2, 146), -8.0, 10.0]]
 	for spec in sounds:
@@ -758,6 +785,7 @@ func _props() -> void:
 				t += 3.0
 			elif roll < .84:
 				cyl(at + Vector3.UP * .3, .16, .6, "#e05a1e", Basis.IDENTITY, 8, i)
+				_solid_in(stretch_at(at), at + Vector3.UP * .3, Vector3(.32, .6, .32))
 			t += rng.randf_range(3.0, 7.0)
 
 func _bin(at: Vector3, along_z: bool, left: bool, stretch: int) -> void:

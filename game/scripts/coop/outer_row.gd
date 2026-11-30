@@ -111,6 +111,9 @@ func _rects(a0: float, a1: float, b0: float, b1: float, holes: Array) -> Array:
 ## A wall in the plane z = `z` (`t` thick, centred) from x0 to x1, y0 to y1, with holes [xa, xb, ya, yb]; `skin` is
 ## another material laid thin on its `side` (+1 or -1 in z) face. It collides.
 func wall_z(r: int, z: float, x0: float, x1: float, y0: float, y1: float, id: String, holes := [], t := .25, skin := "", side := 1.0, collide := true) -> void:
+	# 0.75: a hole down to the floor is a doorway (holes [x0, x1, y0, y1]).
+	for hl: Array in holes:
+		if float(hl[2]) <= y0 + .05: doorway(Vector3((float(hl[0]) + float(hl[1])) * .5, y0, z), Vector3.BACK, absf(float(hl[1]) - float(hl[0])), float(hl[3]) - y0)
 	for p: Array in _rects(x0, x1, y0, y1, holes):
 		var a: float = p[0]
 		var b: float = p[1]
@@ -121,6 +124,8 @@ func wall_z(r: int, z: float, x0: float, x1: float, y0: float, y1: float, id: St
 
 ## The same in the plane x = `x` (holes [za, zb, ya, yb]).
 func wall_x(r: int, x: float, z0: float, z1: float, y0: float, y1: float, id: String, holes := [], t := .25, skin := "", side := 1.0, collide := true) -> void:
+	for hl: Array in holes:
+		if float(hl[2]) <= y0 + .05: doorway(Vector3(x, y0, (float(hl[0]) + float(hl[1])) * .5), Vector3.RIGHT, absf(float(hl[1]) - float(hl[0])), float(hl[3]) - y0)
 	for p: Array in _rects(z0, z1, y0, y1, holes):
 		var a: float = p[0]
 		var b: float = p[1]
@@ -162,7 +167,8 @@ func shards(r: int, c: Vector3, spread: Vector2, n: int) -> void:
 ## A door leaf standing open: hinged at `hinge` (its foot), `w` wide, swung to `yaw` (0: along +x).
 func leaf(r: int, hinge: Vector3, w: float, h: float, yaw: float, id := "dark_wooden_planks|#5a4030", tilt := 0.0) -> void:
 	var B := Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, tilt)
-	bx(r, hinge + B * Vector3(w * .5, h * .5, 0), Vector3(w, h, .05), id, false, B)
+	# (0.71: solid: a leaf swung open or hanging is a slab of door a body walked through.)
+	bx(r, hinge + B * Vector3(w * .5, h * .5, 0), Vector3(w, h, .05), id, true, B)
 	bx(r, hinge + B * Vector3(w * .85, h * .48, .04), Vector3(.04, .1, .05), "#b8a878", false, B)
 
 ## A sign on a wall facing `out`: a dark board and, on it, strokes that read as lettering but are not any (the
@@ -434,6 +440,7 @@ func pizzahan() -> void:
 	span(r, Vector3(17.25, y, 772.0), Vector3(19.7, y + 1.0, 775.4), "red_brick", true)
 	for i in 5:
 		cyl(r, Vector3(18.4, y + 1.1 + i * .22, 773.7), 1.15 - i * i * .045, .24, "red_brick|#a86a50", Basis.IDENTITY, 18)
+	solid_cyl(r, Vector3(18.4, y + 1.55, 773.7), 1.1, 1.1)
 	cyl(r, Vector3(18.4, y + 2.4, 773.7), .2, 1.4, "#3a3634", Basis.IDENTITY, 10)
 	bx(r, Vector3(19.55, y + 1.35, 773.7), Vector3(.1, .5, .8), DARK)
 	var embers := glow_piece(r, Vector3(19.4, y + 1.12, 773.7), Vector3(.3, .08, .6), Color(1.0, .35, .08), 3.2)
@@ -467,6 +474,7 @@ func pizzahan() -> void:
 		var hx := 27.6 + k * .8
 		pipe(r, Vector3(hx, 3.0, 773.4), Vector3(hx, 2.55, 773.4), .01, "#8a8a88", 4)
 		cyl(r, Vector3(hx, 1.75, 773.4), .2, 1.55, "glass#c8c0b8d0", Basis(Vector3.FORWARD, rng.randf_range(-.08, .08)), 10)
+		solid_cyl(r, Vector3(hx, 1.75, 773.4), .2, 1.55)
 		cyl(r, Vector3(hx, 1.75, 773.4), .16, 1.45, "#6a2a24", Basis.IDENTITY, 8)
 	stain(r, "pool", Vector3(28.6, y, 773.0), .2, 1.4, 1.0)
 	hum(r, Vector3(28.8, 2.0, 772.8), "res://assets/audio/nichols/fridge_hum.ogg", -18.0, 3.0)
@@ -543,7 +551,9 @@ func court() -> void:
 	lamp(r, Vector3(30.5, 3.6, 768.6), TUBE, .8, 6.0, 2, Vector3(.1, .05, 1.0))
 	# Plants, drums, a chair, the drain, puddles (the neon in them), graffiti strokes on the walls.
 	for k in 7: place(r, ["decor/potted_plant_01", "decor/potted_plant_02", "decor/potted_plant_04"][k % 3], Vector3(rng.randf_range(19.5, 29.5), y, 757.6 + rng.randf_range(0, .4)), rng.randf() * 360.0, 1.0, Vector3.ZERO, 40.0)
-	for k in 3: cyl(r, Vector3(29.9, y + .45, 758.2 + k * .75), .3, .9, "#2a5a9a", Basis.IDENTITY, 14)
+	for k in 3:
+		cyl(r, Vector3(29.9, y + .45, 758.2 + k * .75), .3, .9, "#2a5a9a", Basis.IDENTITY, 14)
+		solid_cyl(r, Vector3(29.9, y + .45, 758.2 + k * .75), .3, .9)
 	place(r, "street/plastic_monobloc_chair_01", Vector3(26.0, y, 765.0), 210.0, 1.0, Vector3(85, 0, 0), 40.0)
 	span(r, Vector3(17.25, y + .002, 763.85), Vector3(30.75, y + .012, 764.15), "#1a1a18")
 	for k in 6: bx(r, Vector3(rng.randf_range(19.0, 29.0), y + .014, rng.randf_range(758.5, 770.0)), Vector3(rng.randf_range(1.0, 2.6), .01, rng.randf_range(.8, 2.0)), "puddle", false, Basis(Vector3.UP, rng.randf() * TAU))
@@ -577,8 +587,9 @@ func flats() -> void:
 	uppers(r, Vector3(31.0, 0, 765.0), Vector3(-1, 0, 0), 14.0, 3.7, 3, .1)
 	uppers(r, Vector3(39.0, 0, 754.0), Vector3(1, 0, 0), 11.0, 3.7, 3, .05)
 	# The door from the court: gone off its hinges, leaning in the hall. The door out to the alley, left open.
-	bx(r, FLATS_IN + Vector3(1.4, 1.0, -1.6), Vector3(.05, 2.05, .9), "dark_wooden_planks|#4a3a2c", false, Basis(Vector3.UP, .2) * Basis(Vector3.FORWARD, .15))
-	leaf(r, FLATS_OUT + Vector3(-.1, 0, -.6), 1.1, 2.15, -PI * .5 - .25, "#5a6a5a")
+	bx(r, FLATS_IN + Vector3(1.4, 1.0, -1.6), Vector3(.05, 2.05, .9), "dark_wooden_planks|#4a3a2c", true, Basis(Vector3.UP, .2) * Basis(Vector3.FORWARD, .15))
+	# (0.71: swung right back into the hall: drawn 14 degrees open, it stood across the doorway the way out uses.)
+	leaf(r, FLATS_OUT + Vector3(-.1, 0, -.6), 1.1, 2.15, -PI * .5 - 1.45, "#5a6a5a")
 	lamp(r, FLATS_OUT + Vector3(.35, 2.55, 0), WARM, .8, 6.0, 2, Vector3(.1, .14, .1))
 	# The hall and its corridor: tiles, mailboxes, shoes, a shrine niche with a candle, a pram, the stair up (the
 	# floor above came down on it), the door to the flat at the back (shut; something in there), a dying bulb.
@@ -595,7 +606,7 @@ func flats() -> void:
 	cyl(r, Vector3(36.0, 1.3, 765.8), .04, .12, "#e8e0c8", Basis.IDENTITY, 8)
 	var candle := glow_piece(r, Vector3(36.0, 1.38, 765.8), Vector3(.03, .05, .03), Color(1.0, .7, .3), 3.0)
 	lamp_light(omni(r, Vector3(36.0, 1.6, 765.4), Color(1.0, .7, .35), .35, 3.0), .35, 6, "", candle, 3.0)
-	bx(r, Vector3(37.4, y + .5, 754.0), Vector3(.6, .55, .9), "#2a3a4a", false, Basis(Vector3.UP, .4))
+	bx(r, Vector3(37.4, y + .5, 754.0), Vector3(.6, .55, .9), "#2a3a4a", true, Basis(Vector3.UP, .4))
 	stair(r, Vector3(38.1, y, 757.6), Vector3(38.1, 3.38, 764.6), 1.2, 18, "marble_tiles|#7a746a", "#3a3a36")
 	side_wall(r, Vector3(37.45, y, 757.6), Vector3(37.45, 3.38, 764.6), .9, .06, "#4a4a44", 6)
 	heap(r, Vector3(37.5, 1.6, 761.2), Vector3(38.7, 3.38, 764.6), 10, ROUGH)
@@ -674,7 +685,7 @@ func alley() -> void:
 	pipe(r, Vector3(46.2, 1.1, 749.75), Vector3(53.6, 5.1, 749.75), .03, "#d8301e", 6)
 	railing(r, Vector3(53.6, 4.15, 750.0), Vector3(57.2, 4.15, 750.0), 1.05, "#b8221a")
 	railing(r, Vector3(57.2, 4.15, 750.0), Vector3(57.2, 4.15, 748.05), 1.05, "#b8221a")
-	for k in 5: bx(r, Vector3(50.6 + k * .5, y + .25, 748.6), Vector3(.45, .5, .5), "#7a6a4a", false, Basis(Vector3.UP, rng.randf_range(-.2, .2)))
+	for k in 5: bx(r, Vector3(50.6 + k * .5, y + .25, 748.6), Vector3(.45, .5, .5), "#7a6a4a", true, Basis(Vector3.UP, rng.randf_range(-.2, .2)))
 	lamp(r, Vector3(55.6, 6.6, 748.3), WARM, 1.0, 7.0, 2, Vector3(.1, .14, .1))
 	glyph_sign(r, Vector3(49.6, 5.4, 747.98), Vector3(0, 0, 1), 1.8, .6, NEON_RED, 2)
 	glyph_sign(r, Vector3(59.0, 3.0, 747.98), Vector3(0, 0, 1), 2.4, .5, NEON_RED, 5, false)
@@ -933,7 +944,7 @@ func mart_escalators() -> void:
 	bx(r, (hang_top + hang_foot) * .5 + hb.y * .36, Vector3(1.1, .02, hang_top.distance_to(hang_foot)), "#3a3c3c", false, hb)
 	for k in 3:
 		var lz := 770.0 + k * 2.4
-		bx(r, Vector3(e2 + rng.randf_range(-.3, .6), y + .28, lz), Vector3(1.3, .55, 2.2), ["#a8acac", "#5a5e5e"][k % 2], k < 2, Basis(Vector3.UP, rng.randf_range(-.3, .3)) * Basis(Vector3.FORWARD, rng.randf_range(-.25, .25)))
+		bx(r, Vector3(e2 + rng.randf_range(-.3, .6), y + .28, lz), Vector3(1.3, .55, 2.2), ["#a8acac", "#5a5e5e"][k % 2], true, Basis(Vector3.UP, rng.randf_range(-.3, .3)) * Basis(Vector3.FORWARD, rng.randf_range(-.25, .25)))
 	rebar(r, Vector3(e2, F1 - .2, 779.05), Vector3(.6, 0, 0), 12, Vector3(0, -.6, -.4))
 	for k in 6: bar(r, Vector3(e2 + rng.randf_range(-.5, .5), F1 - .3, 779.0), Vector3(e2 + rng.randf_range(-.8, .8), rng.randf_range(1.5, 3.5), 778.0 + rng.randf_range(-.5, .5)), .012, "#1a1a1a")
 	railing(r, Vector3(e2 - .7, F1, 779.1), Vector3(e2 + .7, F1, 779.1), 1.1, "#8a8e8e")
@@ -1000,7 +1011,7 @@ func mart_ground() -> void:
 	for k in 5:
 		var cp := Vector3(rng.randf_range(44.0, 58.0), y, rng.randf_range(779.6, 781.6))
 		var cb := Basis(Vector3.UP, rng.randf() * TAU) * (Basis(Vector3.FORWARD, PI * .5) if k == 2 else Basis.IDENTITY)
-		bx(r, cp + cb * Vector3(0, .6, 0), Vector3(.55, .5, .9), "#9aa0a0", false, cb)
+		bx(r, cp + cb * Vector3(0, .6, 0), Vector3(.55, .5, .9), "#9aa0a0", true, cb)
 		bx(r, cp + cb * Vector3(0, .95, -.48), Vector3(.5, .04, .04), "#c83228", false, cb)
 		for wz: float in [-.35, .35]: cyl(r, cp + cb * Vector3(0, .07, wz), .07, .5, "#1a1a1a", cb * Basis(Vector3.FORWARD, PI * .5), 8)
 	for ci in 5:
@@ -1196,6 +1207,7 @@ func boutique() -> void:
 		var mp := BREACH + Vector3(5.0, 0, 0) + Vector3(cos(a) * 2.6, 0, sin(a) * 2.6)
 		mannequin(r, mp, atan2(BREACH.x - mp.x, BREACH.z - mp.z) + PI, k % 5)
 		cyl(r, mp + Vector3(0, .55, 0), .55, 1.1, ["#e8e4dc", "#d8d0c8", "#e8e0e0"][k % 3], Basis.IDENTITY, 14)
+		solid_cyl(r, mp + Vector3(0, .55, 0), .55, 1.1)
 	bx(r, Vector3(74.0, F1 + 1.5, 785.55), Vector3(4.0, 2.6, .03), "glass#9aa8b0e8")
 	span(r, Vector3(68.0, F1, 783.2), Vector3(70.0, F1 + .8, 784.4), "#6a4a32", true)
 	bx(r, Vector3(68.6, F1 + .95, 783.8), Vector3(.5, .3, .25), "#e8e4dc")
@@ -1236,6 +1248,8 @@ func funeral() -> void:
 	glyph_sign(r, Vector3(90.0, 4.75, fz + .35), Vector3(0, 0, 1), 8.0, .5, Color(.95, .92, .84), 0, false, "#1a3a2a")
 	for lx: float in [84.4, 95.6]:
 		pipe(r, Vector3(lx, y, 787.4), Vector3(lx, 2.6, 787.4), .05, "#2a2a28", 8)
+		# (0.76: the posts solid: walked through on the way to the bridge.)
+		solid_cyl(r, Vector3(lx, (y + 2.6) * .5, 787.4), .06, 2.6 - y)
 		lamp(r, Vector3(lx, 2.75, 787.4), WARM, .5, 5.0, 3, Vector3(.24, .3, .24))
 	# The chapel: carpet, chairs in rows facing the two caskets, wreaths on their stands, candles, the portrait
 	# between; one casket open (the lining, someone under a sheet in it), the other shut, scratched from inside.
@@ -1306,11 +1320,56 @@ func east_road() -> void:
 ## over it, wrecks across both lanes, one stretch (z 930..946) where the east half of the deck went into the river
 ## (barriers round the hole: the west lane only), a barricade across the far end with a gap in it.
 const GAP := [930.0, 946.0]
+## How high over the deck its parapets stop a body (0.70).
+const PARAPET_H := 4.4
 const BRIDGE_END := 1086.0
+
+## 0.71: the screen over a parapet's rail at `x` from z0 to z1: welded mesh from the rail to PARAPET_H, posts every
+## 3.2 m and a top rail in the rail's red.
+func parapet_screen(r: int, x: float, z0: float, z1: float) -> void:
+	var y0 := 2.15 + 1.1
+	var y1 := 2.15 + PARAPET_H
+	bx(r, Vector3(x, (y0 + y1) * .5, (z0 + z1) * .5), Vector3(.02, y1 - y0, z1 - z0), "mesh#7a7e78")
+	bx(r, Vector3(x, y1, (z0 + z1) * .5), Vector3(.07, .07, z1 - z0), "#8a2a24")
+	var z := z0
+	while z <= z1 + .01:
+		bx(r, Vector3(x, (y0 + y1) * .5, z), Vector3(.06, y1 - y0, .06), "#8a2a24")
+		z += 3.2
+
+## 0.76: the same screen over a row of the hole's barriers (deck at 2.0, the barriers 0.9 high) from a to b, up to the
+## parapets' height, and what stops a body there: the barriers and the screen, one box (named a guard: no hands catch
+## its top).
+func hole_screen(r: int, a: Vector3, b: Vector3) -> void:
+	var y0 := 2.9
+	var y1 := 2.15 + PARAPET_H
+	var d := b - a
+	var mid := (a + b) * .5
+	var along_x := absf(d.x) > absf(d.z)
+	var len := d.length()
+	bx(r, Vector3(mid.x, (y0 + y1) * .5, mid.z), Vector3(len, y1 - y0, .02) if along_x else Vector3(.02, y1 - y0, len), "mesh#7a7e78")
+	bx(r, Vector3(mid.x, y1, mid.z), Vector3(len, .07, .07) if along_x else Vector3(.07, .07, len), "#8a2a24")
+	var n := maxi(1, ceili(len / 3.2))
+	for k in n + 1:
+		var q := a.lerp(b, float(k) / n)
+		bx(r, Vector3(q.x, (y0 + y1) * .5, q.z), Vector3(.06, y1 - y0, .06), "#8a2a24")
+	var c := solid(r, Vector3(mid.x, (2.0 + y1) * .5, mid.z), Vector3(len, y1 - 2.0, .12) if along_x else Vector3(.12, y1 - 2.0, len))
+	c.name = "Hole screen guard"
+
 func long_bridge() -> void:
 	var r := R_BRIDGE
 	ramp(r, Vector3(94.0, 0.0, 800.0), Vector3(94.0, 2.0, 814.0), 11.0, ROAD, .5)
-	for sx: float in [88.4, 99.6]: side_wall(r, Vector3(sx, 2.0 * 6.5 / 14.0, 806.5), Vector3(sx, 2.0, 814.0), 1.15, .2, "#8a2a24", 4)
+	for sx: float in [88.4, 99.6]:
+		side_wall(r, Vector3(sx, 2.0 * 6.5 / 14.0, 806.5), Vector3(sx, 2.0, 814.0), 1.15, .2, "#8a2a24", 4)
+		# (0.76: over the ramp's parapets, as over the deck's, the welded mesh to the parapets' height and what stops a
+		# body there, named a guard: off the parapet's top, mounted from the ramp, it was the river and nothing under it.)
+		var top := 2.15 + PARAPET_H
+		bx(r, Vector3(sx, (2.0 + top) * .5, 810.25), Vector3(.02, top - 2.0, 7.5), "mesh#7a7e78")
+		bx(r, Vector3(sx, top, 810.25), Vector3(.07, .07, 7.5), "#8a2a24")
+		for pz: float in [806.6, 810.25, 813.9]:
+			var foot := 2.0 * (pz - 800.0) / 14.0 + 1.15
+			bx(r, Vector3(sx, (foot + top) * .5, pz), Vector3(.06, top - foot, .06), "#8a2a24")
+		var g := solid(r, Vector3(sx, top * .5, 810.25), Vector3(.12, top, 7.5))
+		g.name = "Ramp parapet guard"
 	span(r, Vector3(87.6, -3.6, 806.9), Vector3(100.4, 0, 812.0), CONC)
 	span(r, Vector3(100.2, 0, 786.0), Vector3(106.0, 4.0, 807.0), "concrete_block_wall|#8a867a", true)
 	span(r, Vector3(88.0, 0, 806.5), Vector3(88.5, 1.2, 814.0), CONC, true)
@@ -1334,12 +1393,23 @@ func long_bridge() -> void:
 	railing(r, Vector3(88.4, 2.15, 814.0), Vector3(88.4, 2.15, BRIDGE_END), 1.1, "#8a2a24")
 	railing(r, Vector3(99.6, 2.15, 814.0), Vector3(99.6, 2.15, g0), 1.1, "#8a2a24")
 	railing(r, Vector3(99.6, 2.15, g1), Vector3(99.6, 2.15, BRIDGE_END), 1.1, "#8a2a24")
+	# (0.70: over the rails, up to PARAPET_H: off a wreck's roof by the rail nobody steps over it into the river.)
+	# (0.76: named as guards: no hands catch their 12 cm tops; off one it was the river, nothing under it.)
+	for c: CollisionShape3D in [solid(r, Vector3(88.4, 2.15 + PARAPET_H * .5, (814.0 + BRIDGE_END) * .5), Vector3(.12, PARAPET_H, BRIDGE_END - 814.0)),
+			solid(r, Vector3(99.6, 2.15 + PARAPET_H * .5, (814.0 + g0) * .5), Vector3(.12, PARAPET_H, g0 - 814.0)),
+			solid(r, Vector3(99.6, 2.15 + PARAPET_H * .5, (g1 + BRIDGE_END) * .5), Vector3(.12, PARAPET_H, BRIDGE_END - g1))]:
+		c.name = "Parapet guard"
+	# 0.71: and what stops it is drawn: a welded-mesh screen on steel posts over each rail, up to PARAPET_H.
+	for seg: Array in [[88.4, 814.0, BRIDGE_END], [99.6, 814.0, g0], [99.6, g1, BRIDGE_END]]:
+		parapet_screen(r, seg[0], seg[1], seg[2])
 	# The hole: its broken edges (rebar, slabs hanging), concrete barriers round it, a bent rail.
 	for e: Array in [[Vector3(94.0, 1.7, (g0 + g1) * .5), Vector3(0, 0, 8.0), Vector3(1, -.4, 0)], [Vector3(96.75, 1.7, g0), Vector3(2.7, 0, 0), Vector3(0, -.5, 1)], [Vector3(96.75, 1.7, g1), Vector3(2.7, 0, 0), Vector3(0, -.5, -1)]]:
 		rebar(r, e[0], e[1], 22, e[2])
 	bx(r, Vector3(96.6, .6, g0 + 2.4), Vector3(5.0, .5, 4.6), ROAD, false, Basis(Vector3.RIGHT, .7) * Basis(Vector3.FORWARD, .2))
-	bx(r, Vector3(97.0, .2, g1 - 3.0), Vector3(4.4, .5, 4.0), ROAD, false, Basis(Vector3.RIGHT, -.9))
-	for e: Array in [[Vector3(94.3, 2.0, g0), Vector3(94.3, 2.0, g1)], [Vector3(94.3, 2.0, g0 - .35), Vector3(99.5, 2.0, g0 - .35)], [Vector3(94.3, 2.0, g1 + .35), Vector3(99.5, 2.0, g1 + .35)]]:
+	# (0.76: hung from the hole's north edge, its top end under the deck's lip; it hung in the air 1.8 m short of it.)
+	bx(r, Vector3(97.0, .1, g1 - 1.0), Vector3(4.4, .5, 4.0), ROAD, false, Basis(Vector3.RIGHT, -.9))
+	# (0.76: the west row on the deck (x 93.45..93.95); it stood past the deck's edge over the hole.)
+	for e: Array in [[Vector3(93.7, 2.0, g0), Vector3(93.7, 2.0, g1)], [Vector3(93.7, 2.0, g0 - .35), Vector3(99.5, 2.0, g0 - .35)], [Vector3(93.7, 2.0, g1 + .35), Vector3(99.5, 2.0, g1 + .35)]]:
 		var a: Vector3 = e[0]
 		var b: Vector3 = e[1]
 		var d := b - a
@@ -1347,6 +1417,9 @@ func long_bridge() -> void:
 		for k in n:
 			var c := a.lerp(b, (k + .5) / n) + Vector3.UP * .45
 			bx(r, c, Vector3(.5, .9, d.length() / n - .06) if absf(d.z) > absf(d.x) else Vector3(d.length() / n - .06, .9, .5), "concrete_wall_008|#c8c4b8" if k % 2 == 0 else "concrete_wall_008|#b83a2a", true)
+		# 0.76: and on them the parapets' welded mesh, up to their height: off a barrier's top a body stepped into
+		# the hole and fell through the river out of the world.
+		hole_screen(r, a, b)
 	# Lamps along it, some dead.
 	var li := 0
 	var lzz := 820.0
@@ -1376,15 +1449,13 @@ func long_bridge() -> void:
 		var bxp := 88.8 + k * 1.6
 		if bxp > 92.6 and bxp < 95.6: continue
 		bx(r, Vector3(bxp, 2.45, 1078.0), Vector3(1.5, .9, .6), "concrete_wall_008|#c8c4b8", true)
+		# (0.76: the sandbags on them solid too: a body's chest went through them over the barrier's top.)
 		for sb in 2: bx(r, Vector3(bxp, 3.05 + sb * .2, 1078.0), Vector3(1.4, .2, .5), "#8a7a5a")
+		solid(r, Vector3(bxp, 3.15, 1078.0), Vector3(1.4, .4, .5))
 	road_car(r, "truck", Vector3(97.2, 2.0, 1082.0), PI + .2, false, "#4a5a3a")
 	for k in 6: place(r, "nichols/nh_trashbag", Vector3(rng.randf_range(89.0, 99.0), 2.0, rng.randf_range(1070.0, 1080.0)), rng.randf() * 360.0)
-	ramp(r, Vector3(94.0, 2.0, BRIDGE_END), Vector3(94.0, 0.0, BRIDGE_END + 12.0), 11.0, ROAD, .5)
-	span(r, Vector3(70.0, -1.0, BRIDGE_END + 12.0), Vector3(120.0, 0, BRIDGE_END + 60.0), DIRT, true)
-	span(r, Vector3(70.0, 0, BRIDGE_END + 12.0), Vector3(88.0, 4.0, BRIDGE_END + 60.0), "concrete_block_wall|#8a867a", true)
-	span(r, Vector3(100.0, 0, BRIDGE_END + 12.0), Vector3(120.0, 4.0, BRIDGE_END + 60.0), "concrete_block_wall|#8a867a", true)
-	span(r, Vector3(88.0, 0, BRIDGE_END + 40.0), Vector3(100.0, 4.0, BRIDGE_END + 42.0), "rusty_metal_03|#7a3a28", true)
-	litter(r, Vector3(94.0, 2.0, 950.0), Vector2(5.0, 120.0), 260)
+	# (0.70: past the barricade the deck comes down onto the far bank: outer_bank.gd `far_bank`.)
+	litter(r, Vector3(94.0, 2.0, 950.0), Vector2(5.0, 120.0), 260, ["#d8d4c4", "#b8b0a0", "#6a6458", "#e8e4d8", "#3a5a8a", "#8a3a2a"], Rect2(93.4, g0 - .6, 6.4, g1 - g0 + 1.2))
 	for k in 8: stain(r, ["pool_big", "spatter_floor", "drag_a"][k % 3], Vector3(rng.randf_range(90.0, 98.0), 2.0, rng.randf_range(830.0, 1060.0)), rng.randf() * TAU, 1.6, 1.2)
 	# Under it, in the river: the piers; over it, the red arches with lamps along their ribs.
 	for pz: float in [835.0, 889.0, 925.0, 997.0, 1051.0]:
@@ -1399,8 +1470,15 @@ func long_bridge() -> void:
 				var t := i / 14.0
 				var p := Vector3(rx, 2.2 + sin(t * PI) * 16.5, lerpf(a0, a1, t))
 				bar(rs, last, p, .7, "#9a2a22")
+				# (0.71: the arch's feet stand on the walkways: solid where a body meets them.)
+				# (0.76: a diamond inside the drawn rib, its edge up: the square's top, 43 degrees, was walked up to
+				# 6 m, the parapet's top beside it a hop away, the river under it.)
+				if i == 1 or i == 14:
+					var foot := Basis.looking_at((p - last).normalized(), Vector3.UP) * Basis(Vector3.BACK, PI * .25)
+					solid(rs, (last + p) * .5, Vector3(.49, .49, last.distance_to(p)), foot)
 				if i < 14:
 					pipe(rs, p, Vector3(rx, 2.0, p.z), .03, "#7a2a22", 6)
+					solid(rs, Vector3(rx, (p.y + 2.0) * .5, p.z), Vector3(.08, p.y - 2.0, .08))
 					var gp := glow_piece(rs, p + Vector3.UP * .45, Vector3(.18, .12, .18), Color(1.0, .86, .6), 2.6)
 					lamp_light(null, 0.0, 0 if i % 4 != 2 else 3, "", gp, 2.6)
 				last = p

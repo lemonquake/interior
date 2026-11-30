@@ -56,6 +56,13 @@ func _ready() -> void:
 	decay["facades"] = DERELICT.build(self)
 	decay["surfaces"] = WEATHERING.apply(self)
 	decay["vehicles"] = InteriorVehicleWeathering.apply(self)
+	# 0.72: on a phone the town's plain models (its trees above all: 84 of the 118 model draws from the canal bridge)
+	# drawn instanced, a draw per mesh per 24 m square (scripts/static_instancer.gd). Not the monobloc chairs (they
+	# become physical chairs later) nor anything with a shot proxy, a script or a body.
+	if _mobile:
+		var models := get_node_or_null("Models") as Node3D
+		if models != null:
+			decay["instanced"] = (preload("res://scripts/static_instancer.gd")).batch(models, [""], [InteriorLooseProps.CHAIR_MODEL], true)
 	InteriorLoadClock.mark("neighbourhood: decay and weathering")
 	if InteriorLoadClock.staged: await InteriorLoadClock.breathe()
 	var canal := preload("res://scripts/canal_settlement.gd").new()
@@ -80,6 +87,7 @@ func _ready() -> void:
 	# 0.26: slits between walls and the empty ring round the Nichols fence are shut (scripts/map_seals.gd).
 	if not "--no-seals" in OS.get_cmdline_user_args():
 		InteriorMapSeals.attach(self)
+	_fit_old_bounds()
 	InteriorLoadClock.mark("neighbourhood: seals")
 	if InteriorLoadClock.staged: await InteriorLoadClock.breathe()
 	InteriorLoadClock.later(_install_interactions)
@@ -108,7 +116,84 @@ func _shot_proxies() -> void:
 			continue
 		var model: Node3D = models.get(String(c.name).trim_suffix(" collider"))
 		if model != null:
+			# 0.71: the baked walking box was the turned model's axis-aligned bounds, standing out past the cart or
+			# the tricycle into air: refitted to the model as it stands.
+			var fitted := InteriorModelKit.fit_box(solids, model, .04)
+			(c as CollisionShape3D).shape = fitted.shape
+			(c as CollisionShape3D).transform = fitted.transform
+			fitted.queue_free()
 			InteriorModelKit.shot_proxy(c, model, "wood" if String(model.name).contains("cart") or String(model.name).contains("stall") else "metal")
+
+## 0.72 (owner: "Fix the old neighbourhood bounds around Dodong's courtyard"): the baked scene's play bounds from before
+## the house had a ground storey (0.26) and before the town had its wall (0.23) stood over open, drawn ground:
+## - "Bound neighbour yard" filled the alley between the courtyard's block wall and the neighbours' back walls, so from
+##   the lane where Dodong waits the alley ran on to the studio's shutter behind a wall of nothing; "Bound house west"
+##   filled the recess under the balcony; "Bound south fields" stood on street B's pavement, across a yard gate that
+##   swings open and the strip of grass beside it; with "Bound house south" they made an unseen floor at room height.
+##   All four go: the ground behind and beside the house is closed by what is drawn (the town's sheet wall, the lots'
+##   walls, the house, which now has the ground-storey face it lacked: scripts/home_exterior.gd).
+## - the balcony and stair bounds went from the railings to the ceiling and the low wall's to an unseen lid over the
+##   courtyard: each is now the height of what is drawn there (the rail, the handrail on its slope, the block walls),
+##   and the frosted screen keeps its own (a film is there, drawn). The lid goes.
+## (scripts/balcony_builder.gd's frame, copied: preloading the builder here would make a cycle with the town builder.)
+const BALCONY := {"GROUND": -2.9, "X0": .95, "X_END": 5.6, "Z_WALL": 2.9, "Z_OUT": 4.75, "CEIL": 2.75, "STAIR_Z": 3.85,
+	"RISERS": 16, "TREAD": .27, "YARD_X": 9.65, "FENCE_X": 12.6, "YARD_Z": 5.3}
+
+func _fit_old_bounds() -> void:
+	# (`-- --no-bound-fit` leaves the baked bounds as they were: A/B.)
+	if "--no-bound-fit" in OS.get_cmdline_user_args():
+		return
+	var solids := get_node_or_null("NeighbourhoodColliders")
+	if solids != null:
+		for label: String in ["Bound neighbour yard", "Bound house west", "Bound house south", "Bound south fields"]:
+			var c := solids.get_node_or_null(label) as CollisionShape3D
+			if c != null:
+				c.disabled = true
+	var bounds := get_parent().get_node_or_null("BalconyBounds") as StaticBody3D if get_parent() != null else null
+	if bounds == null:
+		return
+	var ground: float = BALCONY.GROUND
+	var box := func(label: String, lo: Vector3, hi: Vector3) -> void:
+		var c := bounds.get_node_or_null(label) as CollisionShape3D
+		if c == null:
+			c = CollisionShape3D.new()
+			c.name = label
+			bounds.add_child(c)
+		var shape := BoxShape3D.new()
+		shape.size = hi - lo
+		c.shape = shape
+		c.transform = Transform3D(Basis.IDENTITY, (lo + hi) * .5)
+		c.disabled = false
+	var rail_top := 1.24
+	var rail_z: float = BALCONY.Z_OUT - .02
+	# The frosted film over the aquarium half of the rail goes up to the ceiling; the rest is the rail.
+	box.call("Railing bound", Vector3(BALCONY.X0, .85, rail_z - .07), Vector3(3.36, BALCONY.CEIL, rail_z + .07))
+	box.call("Railing bars", Vector3(3.36, .85, rail_z - .07), Vector3(BALCONY.X_END, rail_top, rail_z + .07))
+	box.call("Stair top end bound", Vector3(BALCONY.X_END, .85, BALCONY.STAIR_Z), Vector3(BALCONY.X_END + .15, rail_top, BALCONY.Z_OUT))
+	# The stair's open side: from the ground to the handrail, down its slope (the steps are drawn solid below the treads;
+	# the walking ramp is a slab).
+	var side := bounds.get_node_or_null("Stair open side bound") as CollisionShape3D
+	if side != null:
+		var run: float = BALCONY.RISERS * BALCONY.TREAD - BALCONY.TREAD
+		var x0: float = BALCONY.X_END
+		var x1: float = BALCONY.X_END + run + .13
+		var z0: float = BALCONY.STAIR_Z
+		var z1: float = BALCONY.STAIR_Z + .12
+		var pts := PackedVector3Array()
+		for z: float in [z0, z1]:
+			pts.append_array([Vector3(x0, ground, z), Vector3(x0, rail_top, z), Vector3(x1, ground + .94, z), Vector3(x1, ground, z)])
+		var prism := ConvexPolygonShape3D.new()
+		prism.points = pts
+		side.shape = prism
+		side.transform = Transform3D.IDENTITY
+	box.call("Low wall bound", Vector3(BALCONY.YARD_X - .12, ground, BALCONY.STAIR_Z - .05), Vector3(BALCONY.YARD_X + .02, ground + 1.03, BALCONY.YARD_Z + .05))
+	# The courtyard's block wall on the alley (3.15 m, drawn from the stair's wall to the gate post) and the ground
+	# storey's wall under the balcony's end (the unseen blocks stood in for both).
+	box.call("Neighbour wall bound", Vector3(BALCONY.X_END - .15, ground, BALCONY.YARD_Z), Vector3(BALCONY.FENCE_X + .1, .25, BALCONY.YARD_Z + .14))
+	box.call("Ground floor wall", Vector3(BALCONY.X_END - .15, ground, BALCONY.Z_WALL), Vector3(BALCONY.X_END, -.2, BALCONY.YARD_Z + .14))
+	var lid := bounds.get_node_or_null("Open sky lid") as CollisionShape3D
+	if lid != null:
+		lid.disabled = true
 
 func _install_interactions() -> void:
 	InteriorLoadClock.mark("deferred: before interactions")

@@ -15,7 +15,8 @@ const CELL := 24.0
 
 ## Instanced the children of `root` whose lower-case names contain one of `hints` (and none of `never`). Returns
 ## [originals replaced, instanced draws made].
-static func batch(root: Node3D, hints: Array, never: Array = []) -> Array:
+## 0.72: `trees` too, on a phone (it casts no shadows there, so nothing switches a tree's shadow by distance).
+static func batch(root: Node3D, hints: Array, never: Array = [], trees := false) -> Array:
 	if "--no-instancing" in OS.get_cmdline_user_args(): return [0, 0]
 	var groups := {}
 	var order: Array = []
@@ -25,10 +26,10 @@ static func batch(root: Node3D, hints: Array, never: Array = []) -> Array:
 		var label := String(child.name).to_lower()
 		var wanted := false
 		for h: String in hints:
-			if label.contains(h): wanted = true
+			if h == "" or label.contains(h): wanted = true
 		for n: String in never:
 			if label.contains(n): wanted = false
-		if not wanted or InteriorPerformance._is_tree(child): continue
+		if not wanted or (not trees and InteriorPerformance._is_tree(child)): continue
 		var meshes := _plain_meshes(child as Node3D)
 		if meshes.is_empty(): continue
 		for mi: MeshInstance3D in meshes:
@@ -83,7 +84,9 @@ static func batch(root: Node3D, hints: Array, never: Array = []) -> Array:
 		n.free()
 		count += 1
 	for child in replaced:
-		if is_instance_valid(child) and child.find_children("*", "GeometryInstance3D", true, false).is_empty():
+		# (0.72: a mesh standing alone as the root's child is a model only if it went into a draw, above; one alone
+		# in its group stays. It has no geometry under it either way.)
+		if is_instance_valid(child) and not child is GeometryInstance3D and child.find_children("*", "GeometryInstance3D", true, false).is_empty():
 			child.get_parent().remove_child(child)
 			child.free()
 	return [count, made]
@@ -99,7 +102,7 @@ static func _plain_meshes(node: Node3D) -> Array:
 				or n is CPUParticles3D or n is Skeleton3D or n is AudioStreamPlayer3D or n is Area3D: return []
 		if n is MeshInstance3D:
 			var mi := n as MeshInstance3D
-			if mi.mesh == null or mi.skin != null or mi.mesh.get_blend_shape_count() > 0 or mi.material_overlay != null: return []
+			if mi.mesh == null or mi.skin != null or (mi.mesh is ArrayMesh and (mi.mesh as ArrayMesh).get_blend_shape_count() > 0) or mi.material_overlay != null: return []
 			out.append(mi)
 		elif n is GeometryInstance3D:
 			return []

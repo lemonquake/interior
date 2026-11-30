@@ -71,6 +71,14 @@ var _custom_hair: MeshInstance3D
 var hand: BoneAttachment3D
 var carried: Node3D
 var held_kind := ""
+## 0.84: the weapon in this survivor's hands (arsenal id) and its points in its hold frame (squad_pose.gd kit_of).
+var held_id := ""
+var gun_kit := {}
+var _flash_mesh: MeshInstance3D
+var _shots_due := 0
+var _att_mask := 0
+var _shot_wait := 0.0
+var _shot_gap := .1
 var voice := AudioStreamPlayer3D.new()
 var talk: AudioStreamPlayer3D
 var clips: AnimationPlayer
@@ -152,6 +160,49 @@ var march_then := "sleep"
 var wander_goal := Vector3.INF
 var wander_wait := 0.0
 var back := false
+## 0.74: clips played in place of the usual ones (scripts/coop/berserker.gd CLIP_MAP).
+var clip_map := {}
+## 0.78: how it attacks (the owner: "variations of animations to how Zombies attack ... all kinds of Zombies"). Each
+## blow is one of `attacks` (set by its kind, mission.gd `make_enemy`), played whole: it lands at the clip's own moment
+## of contact (`attack_facts`, tools/blender/human/attack_clips.py), not when the swing starts, and only if the target
+## is still in reach then (mission.gd). Between blows it keeps grabbing at them with the short `menace` clips.
+var attacks: Array = []
+var menace: Array = []
+var swing := ""
+var swing_t := 0.0
+var swing_len := 0.0
+var swing_hit := 0.0
+var _swing_done := false
+var _last_swing := ""
+const ATTACK_FACTS := "res://assets/characters/zombies/zombie_attack_anims.json"
+## The library's own attack clips: when the blow lands (s).
+const OLD_HITS := {"dual_1": .26, "dual_2": .26, "dual_3": .32, "dual_heavy": .62, "special_attack": .7, "boss_sweep": .55,
+	"boss_slam": .8, "bz_swipe": .38, "lucky_swipe": .32}
+static var _facts := {}
+
+## {clip: {"length", "hit", "hits", "reach", "height"}} from the attack clips' own file, the old ones added.
+static func attack_facts() -> Dictionary:
+	if _facts.is_empty():
+		_facts["_"] = {}
+		for k: String in OLD_HITS: _facts[k] = {"hit": OLD_HITS[k], "hits": [OLD_HITS[k]]}
+		if FileAccess.file_exists(ATTACK_FACTS):
+			var data = JSON.parse_string(FileAccess.get_file_as_string(ATTACK_FACTS))
+			if data is Array:
+				for e in data:
+					if e is Dictionary and e.has("clip"):
+						var hits: Array = e.get("hits", [e.get("hit", .5)])
+						_facts[str(e.clip)] = {"length": float(e.get("length", 1.0)), "hit": float(e.get("hit", hits[0])), "hits": hits,
+							"reach": float(e.get("reach", 1.2)), "height": float(e.get("height", 1.3))}
+	return _facts
+
+## One of `list` its library has, never the same twice running when there is a choice.
+func pick_clip(list: Array, fallback := "dual_1") -> String:
+	var have: Array = []
+	for c in list:
+		if clips.has_animation(str(clip_map.get(c, c))): have.append(str(c))
+	if have.is_empty(): return fallback
+	if have.size() > 1: have.erase(_last_swing)
+	return str(have[randi() % have.size()])
 ## 0.41: parts come off (every peer, on the host's word: `cut`); the host keeps what each part has taken.
 var severed := {}
 var sever_load := {}
@@ -159,6 +210,11 @@ var chunked := {}
 var arms_lost := 0
 var _scene: PackedScene
 var _sever_mod: InteriorZombieGore.Sever
+## 0.75: a survivor with a gun: the armed upper body, the reloads, the flinch and the vault over the clips
+## (scripts/coop/squad_pose.gd). Made with the first gun carried.
+var squad_pose = null
+const SQUAD_POSE := preload("res://scripts/coop/squad_pose.gd")
+const SQUAD_HOLDS := preload("res://scripts/coop/gun_holds.gd")
 
 func setup(asset: String, at: Vector3, title: String, is_infected := false) -> void:
 	infected = is_infected
@@ -298,14 +354,118 @@ func apply_hair(hair_style: String, hair_color_idx: int, who := "Alex") -> void:
 		_meshes.append(hmesh)
 	tmp.free()
 
+## 0.78: the gear it wears (the five slots' ids, "" for none; scripts/inventory/gear_dress.gd) and the black backpack
+## every survivor carries. Dressed again only when it changes.
+var gear_sig := "?"
+func apply_gear(ids: Array, backpack := true) -> void:
+	if skeleton==null: return
+	var sig := ",".join(PackedStringArray(ids.map(func(v): return str(v))))+("+" if backpack else "")
+	if sig==gear_sig: return
+	gear_sig = sig
+	for m in skeleton.get_meta(InteriorGearDress.META,[]): _meshes.erase(m)
+	for m in InteriorGearDress.dress(skeleton,ids,backpack): _meshes.append(m)
+	quiet_small_shadows(skeleton,.22)
+
+## 0.81: the shadow budget for what a survivor carries and wears (scripts/coop/stream_ring.gd keeps the world's): a
+## piece shorter than `under` metres (or, `of_whole`, than that share of the whole thing's longest side) throws no
+## shadow. Each one was a draw call in every face of every lamp's shadow it stood under, every frame it moved.
+static func quiet_small_shadows(root: Node, under: float, of_whole := false) -> void:
+	if root==null: return
+	var limit := under
+	var gs := root.find_children("*","GeometryInstance3D",true,false)
+	if of_whole:
+		var whole := AABB()
+		var first := true
+		for g: GeometryInstance3D in gs:
+			var b: AABB = g.get_global_transform()*g.get_aabb() if g.is_inside_tree() else g.get_aabb()
+			whole = b if first else whole.merge(b)
+			first = false
+		# (A whole pistol in a hand is too small to throw a shadow anyone could see: under 0.2 m, nothing of it does.)
+		limit = maxf(whole.get_longest_axis_size()*under,.2)
+	for g: GeometryInstance3D in gs:
+		if g is MeshInstance3D and (g as MeshInstance3D).skeleton!=NodePath() and (g as MeshInstance3D).skin!=null: continue
+		var b: AABB = g.get_global_transform()*g.get_aabb() if g.is_inside_tree() else g.get_aabb()
+		if b.get_longest_axis_size()<limit: g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## The stock gun of a kind (0.40-0.83 callers: a rifle or the Glock).
 func carry(rifle: bool) -> void:
-	var kind := "rifle" if rifle else "pistol"
-	if hand==null or held_kind==kind: return
-	held_kind = kind
+	carry_weapon("ar15" if rifle else "glock17")
+
+## 0.84: the weapon a squadmate really has in their hands, as its own model (every peer sees the same gun), held as
+## its kind is held (scripts/coop/squad_pose.gd, gun_holds.gd).
+const STOCK_MODELS := {"glock17": "res://assets/models/story/glock17.glb", "ar15": "res://assets/models/story/ar15.glb",
+	"pump12": "res://assets/models/story/shotgun.glb", "bolt338": "res://assets/models/story/sniper.glb"}
+func carry_weapon(id: String) -> void:
+	if hand==null or id=="" or held_id==id or not InteriorArsenal.WEAPONS.has(id): return
+	# (A stock model is in the build's preloads; another weapon's is the arsenal's kept copy, read at boot on a PC.)
+	var packed: PackedScene = load(STOCK_MODELS[id]) if STOCK_MODELS.has(id) else InteriorArsenal.scene(id)
+	if packed==null: return
+	held_id = id
+	held_kind = "pistol" if InteriorArsenal.class_of(id)=="pistol" else "rifle"
 	if carried!=null: carried.queue_free()
-	carried = (InteriorGun.RIFLE if rifle else InteriorGun.GLOCK).instantiate()
-	hand.add_child(carried)
-	carried.rotation_degrees = Vector3(90,0,90)
+	_flash_mesh = null
+	carried = packed.instantiate()
+	var posed := skeleton!=null and not infected and not "--no-squad-pose" in OS.get_cmdline_user_args()
+	# 0.84: hung off the skeleton, placed by the pose each frame (the hands are pinned to it, and the right hand can
+	# leave the grip to work a bolt or a lever); `--no-squad-pose`: in the hand as before.
+	if posed: skeleton.add_child(carried)
+	else: hand.add_child(carried)
+	# 0.81: the gun's small parts (trigger, safety, pins, sights) throw no shadow under the street lamps (each was a draw
+	# in every face of every lamp's shadow, every frame the squad moved); its body still does.
+	quiet_small_shadows(carried,.3,true)
+	gun_kit = SQUAD_POSE.kit_of(id,carried)
+	_att_mask = 0
+	if not posed:
+		carried.transform = SQUAD_POSE.grip_hand().affine_inverse()*(gun_kit.to_g as Transform3D)
+		return
+	if squad_pose==null:
+		squad_pose = SQUAD_POSE.new(self)
+		skeleton.add_child(squad_pose)
+	squad_pose.gun_changed(id)
+	_shot_gap = maxf(.05,float(squad_pose.spec.get("interval",.1)))
+
+## 0.75 (every peer, from the team table): what the owner of this figure is doing with the gun and their body.
+func squad_act(act: PackedFloat32Array, rifle: bool, look_pitch: float, is_down: bool) -> void:
+	if squad_pose!=null: squad_pose.set_act(act,rifle,look_pitch,is_down)
+
+## 0.84: the attachments on the weapon in their hands (act[15]: a bit each, gun_holds.gd att_bit), on the same mounts
+## as on the owner's own (scripts/inventory/gun_mounts.gd); the pose takes the optic's line, the foregrip, the
+## muzzle device (squad_pose.gd kit_with).
+func fit_attachments(mask: int) -> void:
+	if carried==null or held_id=="" or mask==_att_mask: return
+	_att_mask = mask
+	for c in carried.get_children():
+		if str(c.name).begins_with("Att_"): c.queue_free()
+	var base: Dictionary = SQUAD_POSE.kit_of(held_id,carried)
+	gun_kit = base
+	if mask==0: return
+	var mounts := InteriorGunMounts.for_weapon(held_id,carried)
+	var placed := {}
+	for att: String in SQUAD_HOLDS.att_ids(mask):
+		var t = InteriorGunMounts.mount_for(att,mounts)
+		if t==null: continue
+		var model := InteriorGunMounts.attachment_model(att)
+		if model==null: continue
+		model.name = "Att_"+att
+		carried.add_child(model)
+		model.transform = t
+		quiet_small_shadows(model,.3,true)
+		placed[att] = t
+	gun_kit = SQUAD_POSE.kit_with(base,placed)
+
+## 0.75: hurt: the flinch (which way they reel: -1..1; 1 struck from the front, -1 from behind); 0.84: how hard.
+func squad_hit(side := 0.0, back := 1.0, amount := 8.0) -> void:
+	if squad_pose!=null: squad_pose.hit(side,back,amount)
+
+## 0.84: `n` shots arrived together (the team table comes 20 times a second; a fast gun fires two or three between):
+## played out at the weapon's own rate.
+func shots_fired(n: int) -> void:
+	if n<=0: return
+	if _shots_due==0 and _shot_wait<=0.0:
+		fire_flash(held_kind=="rifle")
+		n -= 1
+		_shot_wait = _shot_gap
+	_shots_due = mini(_shots_due+n,8)
 
 func sound(stream: AudioStream, volume := -8.0) -> void:
 	voice.stream = stream
@@ -319,7 +479,10 @@ func say(stream: AudioStream) -> void:
 	talk.stream = stream
 	talk.play()
 
-## 0.40: the shot seen from outside: a short flash at the hand and the report.
+## 0.40: the shot seen from outside: a short flash and the report; 0.84: the flash at the gun's own muzzle (a light
+## and a burst of flame), the kick through the body (squad_pose.gd), the report at the weapon's own pitch.
+const FLASH_SHADER := "shader_type spatial;\nrender_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;\nuniform float heat = 1.0;\nvoid fragment() {\n\tvec2 d = UV - vec2(.5);\n\tfloat r = length(d * vec2(1.0, 2.2));\n\tfloat a = smoothstep(.5, .05, r);\n\tALBEDO = mix(vec3(1.0, .42, .1), vec3(1.0, .93, .7), smoothstep(.35, .0, r)) * heat * a;\n}\n"
+static var _flash_mat: ShaderMaterial
 func fire_flash(rifle: bool) -> void:
 	if flash==null:
 		flash = OmniLight3D.new()
@@ -328,10 +491,145 @@ func fire_flash(rifle: bool) -> void:
 		flash.shadow_enabled = false
 		add_child(flash)
 		flash.position = Vector3(.12,1.35,-.55)
-	flash.light_energy = 6.0 if rifle else 4.0
+	var family := ""
+	if squad_pose!=null and not squad_pose.spec.is_empty(): family = str(squad_pose.spec.family)
+	var big := 1.0
+	match family:
+		"pistol","machine_pistol","smg_compact","smg": big = .7
+		"pump","lever","break","auto_shotgun","bolt_heavy","hand_cannon": big = 1.45
+		"bolt","dmr","battle_rifle","revolver": big = 1.2
+	flash.light_energy = (6.0 if rifle else 4.0)*big
 	flash.visible = true
+	if squad_pose!=null: squad_pose.kick()
+	if carried!=null and not gun_kit.is_empty() and carried.is_inside_tree():
+		if _flash_mesh==null: _make_flash()
+		var muzzle: Vector3 = (gun_kit.to_g as Transform3D).affine_inverse()*(gun_kit.muzzle as Vector3)
+		var fwd := Vector3(0,0,1) if bool(gun_kit.handgun) else Vector3(0,0,-1)
+		_flash_mesh.position = muzzle+fwd*.01
+		_flash_mesh.basis = Basis.looking_at(fwd,Vector3.UP).rotated(fwd,randf()*TAU).scaled(Vector3.ONE*big*randf_range(.8,1.15))
+		_flash_mesh.visible = true
+		# (The Whisper and the Stormcrow: integral silencers, a faint flash.)
+		var heat := .3 if held_id=="whisper_vss" or held_id=="stormcrow_oc14" or bool(gun_kit.get("quiet",false)) else 1.0
+		(_flash_mesh.material_override as ShaderMaterial).set_shader_parameter("heat",heat)
+		flash.global_position = carried.global_transform*muzzle
+		flash.light_energy *= heat
 	flash_time = .05
-	sound(preload("res://assets/audio/sfx/gun_shot.ogg"),-2.0 if rifle else -5.0)
+	var pitch := float(squad_pose.spec.get("pitch",1.0)) if squad_pose!=null else 1.0
+	sound(preload("res://assets/audio/sfx/gun_shot.ogg"),(-2.0 if rifle else -5.0)+(2.0 if big>1.3 else 0.0))
+	voice.pitch_scale = clampf(pitch*randf_range(.95,1.05)*(1.15 if rifle else 1.0),.45,1.6)
+
+## The flame at the muzzle: two crossed cards along the bore and one across it, added light (no shadow, no depth).
+func _make_flash() -> void:
+	if _flash_mat==null:
+		var sh := Shader.new()
+		sh.code = FLASH_SHADER
+		_flash_mat = ShaderMaterial.new()
+		_flash_mat.shader = sh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# (Along the bore (-Z here): two cards, 0.17 long, 0.07 wide; across it: one 0.08 square.)
+	var cards := [[Vector3(.035,0,0),Vector3(0,0,-.17),true],[Vector3(0,.035,0),Vector3(0,0,-.17),true],[Vector3(.04,0,0),Vector3(0,.08,0),false]]
+	for card: Array in cards:
+		var u: Vector3 = card[0]
+		var v: Vector3 = card[1]
+		var along: bool = card[2]
+		var base := Vector3.ZERO if along else -v*.5
+		var quad := [base-u,base+u,base+u+v,base-u+v]
+		var uvs := [Vector2(0,.5),Vector2(1,.5),Vector2(1,1),Vector2(0,1)] if along else [Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)]
+		for i: int in [0,1,2,0,2,3]:
+			st.set_uv(uvs[i])
+			st.add_vertex(quad[i])
+	_flash_mesh = MeshInstance3D.new()
+	_flash_mesh.mesh = st.commit()
+	_flash_mesh.material_override = (_flash_mat as ShaderMaterial).duplicate()
+	_flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_flash_mesh.visible = false
+	carried.add_child(_flash_mesh)
+
+## 0.84: the empty cases out of the port (squad_pose.gd counts them: a shot, a pump or bolt stroke, a revolver's six):
+## a few drawn as one MultiMesh, thrown, falling and lying a moment on the ground at the feet, then gone.
+const BRASS_MAX := 12
+const BRASS_LIFE := 2.2
+static var _brass_mesh: Mesh
+static var _shell_mesh: Mesh
+var _brass_mm: MultiMeshInstance3D
+var _brass: Array = []
+func _throw_brass(n: int) -> void:
+	if carried==null or gun_kit.is_empty() or not is_inside_tree() or not carried.is_inside_tree(): return
+	var shell := false
+	if squad_pose!=null: shell = str(squad_pose.spec.get("reload","")) in ["shells","break"]
+	if _brass_mesh==null:
+		_brass_mesh = _case_mesh(.0055,.026,Color(.78,.6,.28),.8)
+		_shell_mesh = _case_mesh(.0115,.068,Color(.55,.1,.07),.1)
+	var mesh: Mesh = _shell_mesh if shell else _brass_mesh
+	if _brass_mm==null or _brass_mm.multimesh.mesh!=mesh:
+		if _brass_mm!=null: _brass_mm.queue_free()
+		_brass.clear()
+		_brass_mm = MultiMeshInstance3D.new()
+		_brass_mm.top_level = true
+		# (Moved every drawn frame by script: no physics-tick interpolation for it.)
+		_brass_mm.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_brass_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = BRASS_MAX
+		mm.visible_instance_count = 0
+		_brass_mm.multimesh = mm
+		add_child(_brass_mm)
+		_brass_mm.global_transform = Transform3D.IDENTITY
+	var port: Transform3D = carried.global_transform*(gun_kit.to_g as Transform3D).affine_inverse()
+	var at: Vector3 = port*(gun_kit.eject as Vector3)
+	var right: Vector3 = -port.basis.x.normalized()
+	for i in n:
+		var v := right*randf_range(1.6,2.6)+port.basis.y.normalized()*randf_range(1.2,2.0)-port.basis.z.normalized()*randf_range(.1,.6)
+		if shell: v *= .6
+		if _brass.size()>=BRASS_MAX: _brass.pop_front()
+		_brass.append({"at": at, "v": v, "spin": Vector3(randf_range(-30,30),randf_range(-30,30),randf_range(-30,30)), "turn": Basis.from_euler(Vector3(randf()*TAU,randf()*TAU,0)), "age": 0.0})
+
+## The cases in the air and on the ground: thrown, falling, a bounce, lying still, gone (no physics bodies).
+func _brass_tick(delta: float) -> void:
+	if _brass.is_empty(): return
+	var floor_y := global_position.y+.006
+	var mm := _brass_mm.multimesh
+	var i := 0
+	while i<_brass.size():
+		var c: Dictionary = _brass[i]
+		c.age = float(c.age)+delta
+		if float(c.age)>BRASS_LIFE:
+			_brass.remove_at(i)
+			continue
+		var at: Vector3 = c.at
+		var v: Vector3 = c.v
+		if at.y>floor_y or v.y>0.0:
+			v.y -= 9.8*delta
+			at += v*delta
+			c.turn = (Basis.from_euler((c.spin as Vector3)*delta)*(c.turn as Basis)).orthonormalized()
+			if at.y<=floor_y:
+				at.y = floor_y
+				v = Vector3(v.x*.3,-v.y*.25 if v.y<-1.5 else 0.0,v.z*.3)
+				c.spin = (c.spin as Vector3)*.3
+		c.at = at
+		c.v = v
+		i += 1
+	mm.visible_instance_count = _brass.size()
+	for k in _brass.size():
+		var c: Dictionary = _brass[k]
+		mm.set_instance_transform(k,Transform3D(c.turn,c.at))
+
+static func _case_mesh(radius: float, length: float, colour: Color, metal: float) -> Mesh:
+	var c := CylinderMesh.new()
+	c.top_radius = radius
+	c.bottom_radius = radius
+	c.height = length
+	c.radial_segments = 6
+	c.rings = 1
+	var m := StandardMaterial3D.new()
+	m.albedo_color = colour
+	m.metallic = metal
+	m.roughness = .4
+	c.material = m
+	return c
 
 func flashlight(on: bool, pitch: float) -> void:
 	if on and lamp == null:
@@ -351,12 +649,21 @@ func flashlight(on: bool, pitch: float) -> void:
 func pose(clip: String) -> void:
 	if dead: return
 	if clip=="dual_1" and anim_name!=clip: sound(preload("res://assets/audio/zombies/attack_1.ogg"))
+	# 0.78: every blow of the varied attacks is voiced (every peer sees the clip start).
+	elif anim_name!=clip and (clip.begins_with("atk_") or clip in ["dual_heavy","special_attack","bz_pounce_rake","bz_bite","bz_double_swipe"]):
+		sound(InteriorZombie._stream("attack_%d"%(1+randi()%2)),-5.0)
 	if clip=="alert" and anim_name!=clip: sound(InteriorZombie._stream("scream_%d"%(1+randi()%3)),-2.0)
 	if clip=="wall_impact" and anim_name!=clip and randf()<.5: sound(InteriorZombie._stream("growl_%d"%(1+randi()%3)),-7.0)
+	# 0.74: one with clips of its own (the Berserker on all fours) plays them in place of the usual ones.
+	if not clip_map.is_empty(): clip = clip_map.get(clip,clip)
 	# A flinch played here a moment ago runs out before the host's own clip takes over.
 	if Time.get_ticks_msec()<flinch_until and clip!=stun_clip: return
+	var fresh := anim_name!=clip
 	anim_name = clip
-	if clips.current_animation != clip and clips.has_animation(clip): clips.play(clip)
+	if clips.current_animation != clip and clips.has_animation(clip):
+		clips.play(clip)
+		# (A blow starts at its beginning: the clip the last one ended on is not carried on from where it stopped.)
+		if fresh and (clip.begins_with("atk_") or clip.begins_with("bz_") or clip.begins_with("dual")): clips.seek(0.0,not _manual)
 
 ## 0.40: where the host says it is now. Two updates apart give how fast it goes, carried on between them.
 func follow(at: Vector3, yaw: float) -> void:
@@ -405,7 +712,19 @@ func _animate(delta: float) -> void:
 func _process(delta: float) -> void:
 	if flash!=null and flash.visible:
 		flash_time -= delta
-		if flash_time<=0: flash.visible = false
+		if flash_time<=0:
+			flash.visible = false
+			if _flash_mesh!=null: _flash_mesh.visible = false
+	# 0.84: shots that came together, at the gun's rate; the cases the pose says are out.
+	if _shot_wait>0.0: _shot_wait -= delta
+	if _shots_due>0 and _shot_wait<=0.0:
+		_shots_due -= 1
+		_shot_wait = _shot_gap
+		fire_flash(held_kind=="rifle")
+	if squad_pose!=null and squad_pose.cases_due>0:
+		_throw_brass(mini(squad_pose.cases_due,6))
+		squad_pose.cases_due = 0
+	_brass_tick(delta)
 	if _manual and not dead: _animate(delta)
 	if dead or not replicated: return
 	if physics_interpolation_mode!=Node.PHYSICS_INTERPOLATION_MODE_OFF:
@@ -469,6 +788,7 @@ func flinch(way: Vector3, knock: float, bone := "chest") -> void:
 	var clip: String = REELS.front if local.z>0.0 else REELS.back
 	if knock>140.0: clip = REELS.heavy
 	elif knock<70.0 and bone!="head" and randf()<.4: clip = REELS.small
+	if not clip_map.is_empty(): clip = clip_map.get(clip,clip)
 	if not clips.has_animation(clip): clip = "hit_front"
 	stun_clip = clip
 	flinch_until = Time.get_ticks_msec()+int(InteriorZombie.CLIP_TIME.get(clip,.5)*700.0)
@@ -587,6 +907,7 @@ func where() -> Vector3:
 ## 0.41: what it does about everything between it and `target`. `underfoot` is where the dead lie (hips). Returns
 ## true when it lands a blow.
 ## 0.50: `strike` false when `target` is only a point on the way (a stair in the school): no stopping to attack it.
+const SEARCH_US := 3000
 func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bool, underfoot: Array, strike := true) -> bool:
 	attack_wait = maxf(0,attack_wait-delta)
 	nav_wait -= delta
@@ -595,6 +916,8 @@ func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bo
 	# Pushed by rounds: it goes where they drive it before it goes anywhere itself.
 	shove = shove.lerp(Vector3.ZERO,1.0-exp(-5.5*delta))
 	if stun>0.0:
+		# (0.78: knocked off a blow: it is not finished.)
+		swing = ""
 		stun -= delta
 		var down := stun_clip=="knockdown"
 		pose("getup" if down and stun<.95 else stun_clip)
@@ -637,16 +960,27 @@ func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bo
 					stun_clip = "stagger_small"
 				return false
 	var space := get_world_3d().direct_space_state
+	# 0.78: a blow under way is seen through (a lunge steps in a little; what it hits is the host's to say).
+	if swing!="":
+		velocity = Vector3(forward.x,0,forward.z)*(.7 if swing_t<swing_hit and global_position.distance_to(target)>.9 else 0.0)+Vector3(shove.x,0,shove.z)
+		velocity.y = minf(0,velocity.y)-16*delta
+		move_and_slide()
+		rotation.y = lerp_angle(rotation.y,atan2(-forward.x,-forward.z),1.0-exp(-(8.0 if swing_t<swing_hit else 3.0)*delta))
+		stalled = 0.0
+		return _swing_on(delta)
 	if strike and global_position.distance_to(target)<1.32:
 		var reach := PhysicsRayQueryParameters3D.create(position+Vector3.UP*.62,target+Vector3.UP*.62,2|4)
 		var high := PhysicsRayQueryParameters3D.create(position+Vector3.UP*1.2,target+Vector3.UP*1.2,2)
 		if space.intersect_ray(reach).is_empty() and space.intersect_ray(high).is_empty():
 			velocity = Vector3.ZERO
 			rotation.y = lerp_angle(rotation.y,atan2(-forward.x,-forward.z),1.0-exp(-10*delta))
-			pose("dual_1")
 			if attack_wait<=0:
 				attack_wait = 3.3   # 0.59: half the attack speed (was 1.65 s)
-				return true
+				_start_swing()
+				return _swing_on(0.0)
+			# Between blows: grabbing at them, never standing still in front of them.
+			if menace.is_empty(): pose("dual_1")
+			elif not anim_name in menace or not clips.is_playing(): pose(pick_clip(menace))
 			return false
 	if not path.is_empty() and position.distance_to(path[0])<.55: path.remove_at(0)
 	var aim := target if path.is_empty() else path[0]
@@ -728,13 +1062,48 @@ func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bo
 			nav_wait = 2.2
 			stalled = 0.0
 	if can_search and nav_wait<=0 and (stalled>.12 or not path.is_empty()):
-		path = nav.path(position,target)
-		nav_wait = 1.1
+		# 0.77: at most SEARCH_US of a tick, as the squad AI's and the doctors' searches (0.67/0.69): a runner's way
+		# across the Rip Room's tall rooms (a search to the goal, then along the waypoints) was 15-34 ms in one tick.
+		# Out of time it keeps the way it has and looks again shortly; what the search read of the ground stays read.
+		nav.search_aborted = false
+		nav.search_deadline = Time.get_ticks_usec()+SEARCH_US
+		var found: PackedVector3Array = nav.path(position,target)
+		nav.search_deadline = 0
+		if nav.search_aborted:
+			nav.search_aborted = false
+			nav_wait = .25
+		else:
+			path = found
+			nav_wait = 1.1
 	pose("run_hurt" if speed>2.5 else "walk_hurt")
 	return false
 
 ## Something low in front (a table, sandbags, a counter): is there a top to get a hand on and ground beyond to drop
 ## to? Starts the vault if so. Two tables deep leave nowhere to land, and it has to push instead.
+## 0.78: a blow chosen from its kind's attacks and begun.
+func _start_swing() -> void:
+	swing = pick_clip(attacks if not attacks.is_empty() else ["dual_1"])
+	_last_swing = swing
+	var real: String = str(clip_map.get(swing,swing))
+	var facts: Dictionary = attack_facts().get(swing,attack_facts().get(real,{}))
+	swing_len = clips.get_animation(real).length if clips.has_animation(real) else .5
+	swing_hit = clampf(float(facts.get("hit",swing_len*.5)),.05,swing_len)
+	swing_t = 0.0
+	_swing_done = false
+	anim_name = ""
+	pose(swing)
+
+## The blow going on: true the moment it lands.
+func _swing_on(delta: float) -> bool:
+	swing_t += delta
+	if anim_name!=str(clip_map.get(swing,swing)): pose(swing)
+	var landed := false
+	if not _swing_done and swing_t>=swing_hit:
+		_swing_done = true
+		landed = true
+	if swing_t>=swing_len: swing = ""
+	return landed
+
 func try_vault(dir: Vector3) -> bool:
 	var space := get_world_3d().direct_space_state
 	var base := global_position
@@ -768,6 +1137,10 @@ func try_vault(dir: Vector3) -> bool:
 	return false
 
 ## Not hunting yet (host): asleep where it lay, eating, or wandering about one spot.
+const STILL_CHECK := 8
+## 0.81 (host, each tick before `idle`): no other figure within a step or two of it.
+var alone := false
+static var _no_still := "--no-still-skip" in OS.get_cmdline_user_args()
 func idle(delta: float) -> void:
 	shove = shove.lerp(Vector3.ZERO,1.0-exp(-5.5*delta))
 	if stun>0.0:
@@ -828,6 +1201,13 @@ func idle(delta: float) -> void:
 	var before := position
 	# (What it means to walk, before the slide takes off what is blocked.)
 	var going := Vector3(velocity.x,0,velocity.z)
+	# 0.81: asleep and standing still on the floor (not shoved, not walking), with nobody near it (`alone`, set by the
+	# host each tick: a slide also eases a body out of one pressing into it, and a horde filing past a stopped one
+	# needs that): the slide would move it nowhere and find the same floor. Thirty of them asleep on a school floor
+	# were ~3 ms of every tick doing only that. One in STILL_CHECK ticks (each on its own tick) still slides for real.
+	if alone and not _no_still and going.length_squared()<.0001 and is_on_floor() and _wading.is_empty() and (Engine.get_physics_frames()+key)%STILL_CHECK!=0:
+		velocity.y = 0.0
+		return
 	move_and_slide()
 	if not _wading.is_empty(): _unwade()
 	# 0.57: a horde on the march (or one wandering) shoves the school's chairs and doors aside as well.

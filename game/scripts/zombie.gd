@@ -479,6 +479,20 @@ static func _load_shared() -> void:
 				if more.has_animation(clip) and not _library.has_animation(clip):
 					_library.add_animation(clip, more.get_animation(clip))
 			extra.free()
+		# 0.78: the varied attacks (tools/blender/human/attack_clips.py -> zombie_attack_anims.glb, the same rig): the
+		# infected's blows, the Berserker's, Doctor Lucky's and Heavy-arm's; added beside the rest, none of them replaced.
+		var attack_path := MODEL_DIR + "zombie_attack_anims.glb"
+		if ResourceLoader.exists(attack_path):
+			var attack_scene := (load(attack_path) as PackedScene).instantiate()
+			var attack_player := attack_scene.find_child("AnimationPlayer", true, false) as AnimationPlayer
+			if attack_player != null and attack_player.has_animation_library(""):
+				var lib := attack_player.get_animation_library("")
+				for clip: StringName in lib.get_animation_list():
+					if not _library.has_animation(clip):
+						var a := lib.get_animation(clip)
+						a.loop_mode = Animation.LOOP_NONE
+						_library.add_animation(clip, a)
+			attack_scene.free()
 		for clip: String in LOOPS:
 			if _library.has_animation(clip):
 				_library.get_animation(clip).loop_mode = Animation.LOOP_LINEAR

@@ -35,6 +35,11 @@ func setup(scene: Node) -> void:
 		var path := "res://assets/characters/zombies/z_%s.glb" % infected[i]
 		if ResourceLoader.exists(path):
 			queue.append(path)
+	# 0.75.1: then the arsenal's own models (a weapon laid on the ground read its model on that frame: on a PC 100-470
+	# ms), kept by InteriorArsenal.scene for the run; not on a phone with less than 3.5 GB (it keeps the last few seen).
+	if int(memory.get("physical", 0)) <= 0 or int(memory.get("physical", 0)) >= 3500 * 1024 * 1024:
+		for path in InteriorArsenal.model_paths():
+			queue.append(path)
 	print("INTERIOR_PHONE_WARM %d files to read in the menus (%d MB of memory)" % [queue.size(), int(memory.get("physical", 0)) / 1048576])
 
 func _process(delta: float) -> void:

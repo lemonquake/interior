@@ -72,7 +72,7 @@ func _run() -> void:
 			var a := TAU * float(i) / float(p[3])
 			var sp: Vector3 = m.ground(at + Vector3(cos(a) * 9.0, .5, sin(a) * 9.0))
 			if not sp.is_finite(): continue
-			var z = m.spawn(sp, false)
+			var z = m.spawn_exact(sp, false)
 			if z != null: z.asleep = false
 		for i in 30: await process_frame
 		for z in m.enemies.values():

@@ -76,7 +76,7 @@ func _run() -> void:
 	for id in s.bots.bots: s.bots.bots[id].reserve = 0
 	for id in s.bots.bots: s.bots.bots[id].mag = 0
 	await _measure("store run, squad of 5, no infected",4.0)
-	for i in 20: m.spawn(m.ground(stand+Vector3(randf_range(-3,3),0,14+i*.8)))
+	for i in 20: m.spawn_exact(m.ground(stand+Vector3(randf_range(-3,3),0,14+i*.8)))
 	await _measure("20 infected coming, squad holding fire",5.0)
 	for id in s.bots.bots:
 		s.bots.bots[id].reserve = 300

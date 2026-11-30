@@ -111,6 +111,10 @@ func knocked(id: int) -> void:
 
 func _ensure_people() -> void:
 	if not people.is_empty() or school == null: return
+	# 0.69: across the bridge they are gone for good (mission.render frees them). Made again here every frame, the five
+	# of them cost ~230 ms a frame for the whole hospital chapter (tests/coop_perf_sweep.gd hospital rows, 0.68).
+	# (0.84: from the start of Outer Street, mission `people_gone`.)
+	if mission.people_gone(): return
 	for i in PEOPLE.size():
 		var spec: Array = PEOPLE[i]
 		var f := Figure.new()
@@ -161,6 +165,11 @@ func _talk(delta: float) -> void:
 func listen() -> void:
 	talk_wait = minf(talk_wait, .05)
 
+## 0.75.1: where the squad AI stand in 501 while the horde goes by: beside the students, clear of the door (6.9, 522.55).
+const HIDE_SPOTS := [Vector3(4.0, 4 * H, 517.2), Vector3(2.8, 4 * H, 517.4), Vector3(5.4, 4 * H, 517.0), Vector3(3.4, 4 * H, 518.4)]
+var _hide_spots: Array = []
+var _hide_sent: Array = []
+
 func _start_hide() -> void:
 	mission.stage = HIDE
 	mission.stage_time = 0.0
@@ -176,6 +185,13 @@ func _start_hide() -> void:
 				mission.enemies.erase(k)
 				z.queue_free()
 	session.gather_bots(w(Vector3(4.0, 4 * H, 517.0)))
+	# 0.75.1: and every squad AI into the room, each to its own spot clear of the door (bots.gd `send_all`), held
+	# there until the horde has gone by (`_start_sneak`).
+	_hide_spots = []
+	for at in HIDE_SPOTS:
+		var g: Vector3 = mission.ground(w(at) + Vector3.UP * .4)
+		_hide_spots.append(g if g.is_finite() and absf(g.y - w(at).y) < .3 else w(Vector3(4.0, 4 * H, 517.0)))
+	_hide_sent = session.bots.send_all(_hide_spots, 120.0) if session.bots != null else []
 	# The classes still shut in on this floor stay shut: the horde is what comes now.
 	var fired: int = int(mission.flags.get("fired", 0))
 	for i in school.doors.size():
@@ -315,6 +331,8 @@ func _horde_one(i: int, y: float, spots: Array) -> void:
 func _start_sneak() -> void:
 	mission.stage = SNEAK
 	mission.stage_time = 0.0
+	if session.bots != null: session.bots.release(_hide_sent, _hide_spots)
+	_hide_sent = []
 	if int(mission.flags.get("door501", 0)) == 0: mission.flags.door501 = 1
 	mission.nav.forget_box(_door_box())
 	_after = 0
@@ -495,7 +513,9 @@ func clean() -> void:
 			var v = list[i]
 			if is_instance_valid(v): v.queue_free()
 			list.remove_at(i)
-	mission._soft_unload(g + Vector3(-60, -20, -12), g + Vector3(220, 45, 270), "pilcst")
+	# (0.70: the box runs on over all of Outer Street to the far bank (z 1254); it ended at z 864, so the debug
+	# teleports past there read as put away.)
+	mission._soft_unload(g + Vector3(-60, -20, -12), g + Vector3(220, 110, 660), "pilcst")
 	for f in people:
 		if is_instance_valid(f) and f.position.distance_to(g) > 30.0: f.position = mission.ground(g + Vector3(randf_range(-2, 2), 0, randf_range(1, 4)))
 	if mission.rommel != null: mission.rommel.visible = false

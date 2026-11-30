@@ -13,10 +13,9 @@ const MESSAGES := [
 	["STAY AT HOME", "UNTIL FURTHER NOTICE"],
 	["LOCK YOUR DOORS", "AND WINDOWS"],
 	["DO NOT GO OUTSIDE", "FOR ANY REASON"],
-	["PABILIN SA BALAY", "HANGTUD SA DUGANG PAHIBALO"],
 	["DO NOT OPEN YOUR DOOR", "FOR ANYONE"],
 ]
-const TICKER := "ADVISORY: ALL RESIDENTS OF DAVAO CITY ARE ORDERED TO REMAIN INDOORS UNTIL FURTHER NOTICE  •  LOCK ALL DOORS AND WINDOWS  •  DO NOT LEAVE YOUR HOMES  •  I-LOCK ANG INYONG MGA PULTAHAN  •  STAY TUNED TO NEWS ORDER FOR FURTHER INSTRUCTIONS  •  "
+const TICKER := "ADVISORY: ALL RESIDENTS OF DAVAO CITY ARE ORDERED TO REMAIN INDOORS UNTIL FURTHER NOTICE  •  LOCK ALL DOORS AND WINDOWS  •  DO NOT LEAVE YOUR HOMES  •  STAY TUNED TO NEWS ORDER FOR FURTHER INSTRUCTIONS  •  "
 
 var body: InteriorObject
 var screen: MeshInstance3D
@@ -275,7 +274,7 @@ func _build_news() -> void:
 	_clock = _text(_news, "00:00", Vector2(540, 50), 18, Color(.9, .92, .95), false)
 	# Advisory banner and the message.
 	_rect(_news, Vector2(0, 112), Vector2(640, 34), Color(.95, .78, .08))
-	_text(_news, "EMERGENCY ADVISORY  •  ABISO", Vector2(24, 114), 22, Color(.08, .05, .02), true)
+	_text(_news, "EMERGENCY ADVISORY", Vector2(24, 114), 22, Color(.08, .05, .02), true)
 	_headline = _text(_news, MESSAGES[0][0], Vector2(24, 156), 50, Color.WHITE, true)
 	_subline = _text(_news, MESSAGES[0][1], Vector2(26, 218), 30, Color(.82, .87, .95), true)
 	_text(_news, "By order of the City Government. Keep your doors locked.", Vector2(26, 262), 16, Color(.6, .65, .75), false)
@@ -288,7 +287,7 @@ func _build_news() -> void:
 	_news.add_child(ticker_clip)
 	_ticker = _text(ticker_clip, TICKER + TICKER, Vector2(118, 3), 20, Color.WHITE, false)
 	_rect(ticker_clip, Vector2(0, 0), Vector2(110, 34), Color(.72, .05, .05))
-	_text(ticker_clip, "ABISO", Vector2(18, 3), 22, Color.WHITE, true)
+	_text(ticker_clip, "ADVISORY", Vector2(18, 3), 22, Color.WHITE, true)
 	_osd = _text(root, "CH 03", Vector2(500, 300), 34, Color(.3, 1.0, .35), true)
 	_osd.add_theme_color_override("font_outline_color", Color(0, .15, 0))
 	_osd.add_theme_constant_override("outline_size", 6)

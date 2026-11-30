@@ -18,6 +18,10 @@ const AtmosphereScript = preload("res://scripts/atmosphere.gd")
 const AtmosphereParticlesScript = preload("res://scripts/atmosphere_particles.gd")
 var coop: Node
 var grenades: InteriorGrenades
+## 0.78: the inventory (scripts/inventory/): the bag of 32, the five gear slots, the weapons' attachments; its screen
+## opens on I or Tab in a squad game.
+var inventory: InteriorInventory
+var inventory_ui: InteriorInventoryUI
 var player: InteriorPlayer
 var touch: InteriorTouchControls
 var ui: CanvasLayer
@@ -72,6 +76,9 @@ var mobile_performance: Node
 const MOTION_LEVELS := [1.0, .75, 0.0]
 ## 0.26 desktop frame-rate keeper (scripts/performance.gd).
 var performance: InteriorPerformance
+## 0.81: the world ring (scripts/stream_world.gd): only the near is drawn, in every district from the courtyard on.
+const StreamWorldScript = preload("res://scripts/stream_world.gd")
+var stream: Node
 ## 0.26 body camera lens and its reactions (scripts/bodycam.gd).
 var bodycam: InteriorBodycam
 ## 0.30: true while the world is still being built behind the loading screen (scripts/boot.gd).
@@ -218,6 +225,14 @@ func _ready() -> void:
 	var debug_menu := InteriorDebugMenu.new()
 	add_child(debug_menu)
 	debug_menu.setup(self)
+	inventory = InteriorInventory.new()
+	inventory.name = "InventoryData"
+	add_child(inventory)
+	inventory_ui = InteriorInventoryUI.new()
+	add_child(inventory_ui)
+	inventory_ui.setup(self, inventory)
+	# 0.79: made and drawn behind the loading screen, not on the first press of I.
+	InteriorLoadClock.later(inventory_ui.prepare)
 	InteriorLoadClock.mark("interior: debug menu")
 	if InteriorLoadClock.staged: await InteriorLoadClock.breathe()
 	if not control_lab:
@@ -241,6 +256,11 @@ func _ready() -> void:
 		performance.setup(self)
 		performance.frame_cap = int(GameSettings.get_value("frame_cap", performance.frame_cap))
 		performance.apply_quality(quality)
+		# 0.81: the world ring, on every game (the menu's courtyard and the squad game's chapter one alike).
+		stream = StreamWorldScript.new()
+		add_child(stream)
+		stream.setup(self)
+		_stream_town.call_deferred()
 	camera_motion = clampi(int(GameSettings.get_value("head_bob", camera_motion)), 0, 2)
 	if is_instance_valid(player):
 		player.camera_motion = MOTION_LEVELS[camera_motion]
@@ -277,8 +297,28 @@ func _ready() -> void:
 		if argument.begins_with("--capture-menu-still="):
 			_capture_menu_still.call_deferred(argument.trim_prefix("--capture-menu-still="))
 		# 0.49: straight into a co-op mission (`-- --coop-jump=mart`, see _coop_jump_start).
-		if argument.begins_with("--coop-jump="):
+		if argument.begins_with("--coop-jump=") and not (coop != null and coop.has_carry()):
 			_coop_jump_start.call_deferred(argument.trim_prefix("--coop-jump="))
+	# 0.71: back from a debug rewind's reload (a jump back, or a map jump into a place put away): the squad game goes
+	# on, on the same connection (coop/session.gd `resume_rewind`).
+	if coop != null and coop.has_carry():
+		coop.resume_rewind.call_deferred()
+
+## 0.81: chapter one's town joins the world ring once it stands (the neighbourhood's interactions and chairs go up a
+## few frames after the loading screen, as for performance.gd's pass): everything outside the house under the Balcony.
+## The house's own rooms stay out of it (performance.gd hides them whole once the camera is clear of the house).
+func _stream_town() -> void:
+	while InteriorLoadClock.staged:
+		if not is_inside_tree(): return
+		await get_tree().process_frame
+	for i in 30:
+		if not is_inside_tree(): return
+		await get_tree().process_frame
+	var balcony := get_node_or_null("Balcony") as Node3D
+	if balcony == null or not is_instance_valid(stream): return
+	# (A squad game that already put chapter one away behind the Old Salmonan gate: nothing to stream.)
+	if coop != null and coop.get("mission") != null and coop.mission.get("road_unloaded") == true: return
+	stream.add("town", [balcony])
 
 ## 0.49: straight into a co-op mission from the command line, the menu skipped:
 ##   Interior.exe -- --coop-jump=mart [--coop-bots=2] [--coop-mode=easy|normal|hard]
@@ -310,6 +350,25 @@ func _coop_jump_start(place: String) -> void:
 	var reply: String = coop.mission.debug_command(1, "jump " + place)
 	coop.personal(1, reply)
 	print("INTERIOR_COOP_JUMP ", reply)
+	# (0.78: `--coop-then=<cmd>|<cmd>`: debug commands run once the jump has settled, a few seconds apart; for
+	# reproducing a jump made from inside a place in the built game, as the debug menu makes it.)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--coop-then="):
+			for i in 1800:
+				var cs = coop.get("_chapter_screen")
+				if i > 60 and coop.get("_catching") != true and (cs == null or not cs.visible): break
+				await get_tree().process_frame
+			for line in a.trim_prefix("--coop-then=").split("|", false):
+				for i in 240:
+					await get_tree().process_frame
+				if not is_inside_tree() or coop == null or not coop.active or coop.mission == null:
+					return
+				print("INTERIOR_COOP_THEN > ", line)
+				var menu := get_node_or_null("DebugMenu")
+				if menu != null and menu.has_method("_coop"):
+					menu._coop("cmd:" + line)
+				else:
+					print("INTERIOR_COOP_THEN ", coop.mission.debug_command(1, line))
 	# (`--coop-jump-capture=<dir>`: a picture of where it landed, then quit; for checking the built game.)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--coop-jump-capture="):
@@ -1030,6 +1089,8 @@ func _apply_quality(index: int) -> void:
 	if is_instance_valid(performance):
 		performance.apply_quality(quality)
 		performance.apply_frame_cap(performance.frame_cap)
+	if is_instance_valid(stream):
+		stream.set_quality(quality)
 	if mobile and not player.playing:
 		Engine.max_fps = 30
 

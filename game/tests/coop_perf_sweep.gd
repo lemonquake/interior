@@ -11,11 +11,20 @@ var m
 var rows: Array = []
 var only: Array = []
 var anatomy
+## 0.75.1: `--spike-trace`: where a long frame's process stage went (tests/spike_trace.gd), printed per long frame.
+var tracer
 const GO := ["courtyard", "bridge", "farbank", "warrengate", "plankbridge", "dodonghouse"]
 const JUMP := ["ramp", "gate", "storeroad", "mart", "siege", "office", "jonna", "backstreets", "arcade", "brickalley",
 	"school", "lobby", "floor2", "floor3", "floor4", "floor5", "horde", "sneak", "field", "heavyarm",
 	"outerstreet", "outerbus", "outerplaza", "outerterrace", "outerstation", "outerplatform", "outertunnel", "outerriver",
-	"outerpizza", "outermart", "outerboutique", "outerbridge"]
+	"outerpizza", "outermart", "outerboutique", "outerbridge", "outerbank",
+	# 0.69: the hospital (its board loads it at "hospital").
+	"hospital", "hosplobby", "hospstairs", "hosp2f", "berido", "kitchen", "records", "hosp3f", "labdoor", "lab", "lucky", "hosproof",
+	# 0.73: Doctor Louie's hallway and the Rip Room (its board loads it at "riproom").
+	"louie", "riproom", "ripstack", "ripgallery", "rip2", "riphall", "rip3", "ripmez", "rip4", "ripdive", "rip5", "riptop"]
+## 0.69: measured with their infected left up (the laboratory's people, Doctor Lucky's fight): the worst of the chapter.
+## 0.73: and the yellow rooms' runners.
+const LIVE := ["lab", "lucky", "rip2"]
 
 func _initialize() -> void: call_deferred("_run")
 
@@ -41,6 +50,7 @@ func _measure(label: String, seconds := 3.0) -> void:
 	var draws := 0
 	var objects := 0
 	if anatomy != null: anatomy.begin()
+	if tracer != null: tracer.arm(main)
 	while Time.get_ticks_usec() - begin < seconds * 1000000.0:
 		await process_frame
 		var now := Time.get_ticks_usec()
@@ -52,6 +62,7 @@ func _measure(label: String, seconds := 3.0) -> void:
 		objects = maxi(objects, int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)))
 		n += 1
 	var parts: Dictionary = anatomy.take() if anatomy != null else {}
+	if tracer != null: tracer.disarm()
 	samples.sort()
 	var p: Vector3 = main.player.global_position - m.Street.ORIGIN
 	var row := {"place": label, "stage": m.stage, "fps": snappedf(1000.0 / samples[samples.size() / 2], .1),
@@ -80,10 +91,17 @@ func _run() -> void:
 		if a.begins_with("--only="): only = Array(a.trim_prefix("--only=").split(","))
 	anatomy = (load("res://tests/frame_anatomy.gd") as GDScript).new()
 	root.add_child(anatomy)
+	if "--spike-trace" in OS.get_cmdline_user_args():
+		tracer = (load("res://tests/spike_trace.gd") as GDScript).new()
+		root.add_child(tracer)
 	main = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	current_scene = main
 	for i in 40: await process_frame
+	# (0.75.1: the arsenal's models read ahead, as the EXE's boot (PC) and a phone's menus do: this script starts
+	# main.tscn without the boot scene, so a weapon laid on the ground read its model in the middle of a row.)
+	for path in InteriorArsenal.model_paths():
+		InteriorArsenal.scene(path.get_file().get_basename())
 	main.set_meta("performance_audit", true)
 	s = main.coop
 	s.host()
@@ -108,7 +126,10 @@ func _run() -> void:
 		if not only.is_empty() and not place in only: continue
 		print("SWEEP > jump ", place, " -> ", m.debug_command(1, "jump " + place))
 		await _settled()
-		_quiet()
+		if place in LIVE:
+			m.flush_later()
+			await frames(90)
+		else: _quiet()
 		await frames(20)
 		await _measure("jump " + place)
 	print("INTERIOR_SWEEP_DONE ", JSON.stringify(rows))

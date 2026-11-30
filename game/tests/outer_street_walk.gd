@@ -9,8 +9,9 @@ extends SceneTree
 ##   counter (a vault), out by the kitchen's back door -> the court -> through the flats -> the alley -> the mart's
 ##   loading door -> a food-court table dragged under the broken escalator (it sets), onto the table, a jump for the
 ##   escalator's end, up -> through the broken wall into Azrin & Azrael -> down its stair, out of its window (stage
-##   17) -> the long bridge, between the wrecks and past the hole in the deck (WON).
-## The infected are cleared before each leg (this checks the way, not the fight). Also: the students reach the river.
+##   17) -> the long bridge, between the wrecks and past the hole in the deck -> 0.70: down onto the far bank through the
+##   army's checkpoint gate (it rolls shut behind; the board).
+## The infected are cleared before each leg (this checks the way, not the fight). (0.84: the students stay at PILCST.)
 ##   godot --headless --path game --script res://tests/outer_street_walk.gd
 var game
 var session
@@ -183,19 +184,23 @@ func run() -> void:
 	left = await walk([Vector3(70.0, 4.55, 771.2), Vector3(77.2, 4.55, 771.2), Vector3(78.1, 4.55, 771.6), Vector3(78.1, 4.55, 772.8), Vector3(78.1, .15, 779.4), Vector3(77.2, .15, 781.2), Vector3(76.3, .15, 784.4), Vector3(76.3, .15, 787.8)])
 	check(left < .8 and m.stage == 17, "down the boutique's stair and out of its window: the finale (stage %d, %s)" % [m.stage, str(here().snapped(Vector3.ONE * .1))])
 	check(m.enemies.size() >= 8, "the horde is coming (%d)" % m.enemies.size())
-	# The students came the whole way behind the squad (the bus, the stairs, the train, the long stair, the row).
-	var with_us := 0
-	if m.escape != null:
-		for f in m.escape.people:
-			if is_instance_valid(f) and f.position.distance_to(game.player.global_position) < 24.0: with_us += 1
-	check(m.escape == null or with_us >= 3, "Ma'am Teves and her students out on the road with the squad (%d of %d)" % [with_us, m.escape.people.size() if m.escape != null else 0])
+	# 0.84: Ma'am Teves and her students stay behind at PILCST's rear gate: none of them on Outer Street (owner).
+	check(m.escape == null or m.escape.people.is_empty(), "Ma'am Teves and her students gone on Outer Street (%d left)" % (m.escape.people.size() if m.escape != null else 0))
 	clear_infected()
 	left = await walk([Vector3(80.0, 0, 795.0), Vector3(94.0, 0, 798.0), Vector3(94.0, 2.0, 816.0), Vector3(93.4, 2.0, 840.0), Vector3(94.0, 2.0, 870.0), Vector3(94.6, 2.0, 879.0), Vector3(94.6, 2.0, 888.0),
 		Vector3(89.6, 2.15, 894.5), Vector3(89.6, 2.15, 906.0), Vector3(92.4, 2.0, 912.0), Vector3(94.6, 2.0, 919.0), Vector3(91.6, 2.0, 926.0), Vector3(91.6, 2.0, 950.0), Vector3(94.2, 2.0, 958.0)])
 	check(left < .8, "up onto the bridge, round the wrecks, past the hole in the deck (%s)" % str(here().snapped(Vector3.ONE * .1)))
 	clear_infected()
-	left = await walk([Vector3(92.0, 2.0, 974.0), Vector3(92.6, 2.0, 990.0), Vector3(95.2, 2.0, 1018.0), Vector3(92.6, 2.0, 1034.0), Vector3(95.6, 2.0, 1048.0), Vector3(94.0, 2.0, 1064.0)])
+	left = await walk([Vector3(92.0, 2.0, 974.0), Vector3(92.6, 2.0, 990.0), Vector3(95.2, 2.0, 1018.0), Vector3(92.6, 2.0, 1034.0), Vector3(95.6, 2.0, 1048.0), Vector3(94.1, 2.0, 1064.0)])
+	check(left < .8 and not bool(m.flags.get("bridge_out", false)), "to the far end of the deck: the chapter not over on the bridge (%s)" % str(here().snapped(Vector3.ONE * .1)))
+	clear_infected()
+	# 0.70: through the barricade's gap, down the ramp onto the far bank, through the checkpoint's gate: it rolls shut
+	# behind the squad, then the board (the hospital behind it; tests/hospital_check.gd plays that).
+	left = await walk([Vector3(94.1, 2.0, 1076.0), Vector3(94.1, 2.0, 1084.0), Vector3(94.0, 0, 1097.0), Vector3(94.0, 0, 1100.6), Vector3(94.0, 0, 1104.0)])
 	await frames(10)
-	check(m.stage == m.WON, "across the bridge: WON (stage %d, %s)" % [m.stage, str(here().snapped(Vector3.ONE * .1))])
+	check(left < .8 and bool(m.flags.get("bridge_gate", false)) and not bool(m.flags.get("bridge_out", false)), "down off the bridge, through the checkpoint: its gate rolling shut behind (%s)" % str(here().snapped(Vector3.ONE * .1)))
+	await frames(int((os.GATE_TIME + .8) * 60.0))
+	check(absf(os.bank_gate.position.x - os.GATE_X0) < .05, "the gate shut across the bridge's mouth (leaf at x %.2f)" % os.bank_gate.position.x)
+	check(bool(m.flags.get("bridge_out", false)) and bool(m.flags.get("board", false)), "across the bridge: the board up for the hospital (stage %d, %s)" % [m.stage, str(here().snapped(Vector3.ONE * .1))])
 	print("INTERIOR_OUTER_WALK %s (%d checks) %s" % ["ok" if failed.is_empty() else "FAIL", checks, str(failed)])
 	quit(0 if failed.is_empty() else 1)

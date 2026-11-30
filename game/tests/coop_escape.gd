@@ -52,7 +52,8 @@ func run() -> void:
 	m.log_wakes = true
 	var o: Vector3 = m.Street.ORIGIN
 	var H: float = m.SCHOOL.H
-	var bot: int = -1
+	# (0.75.1: 0 for none: the first squad AI's id is -1 (session.add_bot); "-1 for none" skipped its checks.)
+	var bot: int = 0
 	for id: int in session.team:
 		if session.is_bot(id): bot = id
 	game.story.flashlight.on = false
@@ -91,13 +92,13 @@ func run() -> void:
 	check(int(m.flags.get("horde", 0)) == 0 and int(m.flags.get("door501", 1)) == 1, "with someone still outside, the door waits")
 	stand(o + Vector3(3.0, 4 * H, 516.2), PI)
 	await frames(30)
-	var bot_in: bool = bot == -1 or m.escape.in_501(session.team[bot].pos)
+	var bot_in: bool = bot == 0 or m.escape.in_501(session.team[bot].pos)
 	check(bot_in, "the squad AI is in the room")
 	for i in 60:
 		if int(m.flags.get("horde", 0)) >= 1: break
 		await frames(5)
 	check(int(m.flags.get("door501", 1)) == 0 and int(m.flags.get("horde", 0)) >= 1, "everyone in: the door shuts, they are coming (%s)" % str(m.flags.get("horde")))
-	check(bot == -1 or not bool(session.team[bot].light), "the squad AI's light is off")
+	check(bot == 0 or not bool(session.team[bot].light), "the squad AI's light is off")
 	for i in 120:
 		if int(m.flags.get("horde", 0)) >= 2: break
 		await frames(5)

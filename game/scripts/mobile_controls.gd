@@ -80,6 +80,7 @@ var _grenade_button: Button
 var _kit_button: Button
 var _drop_button: Button
 var _chat_button: Button
+var _bag_button: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -121,11 +122,15 @@ func _ready() -> void:
 	_pause_button = _round("PAUSE", tr, Vector2(-60, 48), 66, pause_pressed.emit)
 	_light_button = _round("LIGHT", tr, Vector2(-140, 48), 66, light_pressed.emit)
 	_toggles.append(_light_button)
+	# 0.78: the inventory (I / Tab on a keyboard); it closes with its own X.
+	_bag_button = _round("BAG", tr, Vector2(-300, 48), 66, func():
+		send_key(KEY_I, true)
+		send_key(KEY_I, false))
 	_chat_button = _round("CHAT", tr, Vector2(-220, 48), 66, func():
 		send_key(KEY_ENTER, true)
 		send_key(KEY_ENTER, false))
 	for b: Button in [_aim_button, _reload_button, _gun_button, _swap_button, _grenade_button, _kit_button,
-			_drop_button, _chat_button, _light_button, _bind_button, _inspect_button, _fire_left, _hold_button]:
+			_drop_button, _chat_button, _bag_button, _light_button, _bind_button, _inspect_button, _fire_left, _hold_button]:
 		b.visible = false
 	set_gun_state(false, false)
 	set_light_state(false, false)
@@ -255,6 +260,11 @@ func _jump_pressed() -> void:
 
 func _crouch_pressed() -> void:
 	if player != null:
+		# 0.79: hanging, the button lets go; two taps quickly roll (scripts/player.gd `crouch_tapped`).
+		if player.hanging:
+			player.crouch_tapped()
+			return
+		player.crouch_tapped()
 		player.touch_crouching = not player.touch_crouching
 		_crouch_button.button_pressed = player.touch_crouching
 		_crouch_button.text = "STAND" if player.touch_crouching else "CROUCH"
@@ -304,6 +314,7 @@ func _process(delta: float) -> void:
 	_grenade_button.visible = squad
 	_kit_button.visible = squad
 	_drop_button.visible = squad
+	_bag_button.visible = squad
 	_chat_button.visible = squad and coop.has_method("humans") and int(coop.humans()) > 1
 	# USE and INSPECT: only when there is something to use or look at (the prompt says so), or something is held.
 	var prompt: Label = main.get("prompt")

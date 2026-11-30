@@ -1,4 +1,4 @@
-extends "res://scripts/coop/outer_row.gd"
+extends "res://scripts/coop/outer_bank.gd"
 ## 0.67: Outer Street's first half made worse (owner, 2026-11-26: "intensive improvements on the Outer Streets level by
 ## adding more details and more performance and more horror"). Layered over the built chapter (outer_street.gd
 ## extends this; outer_world.gd and outer_row.gd lay the chapter down):
@@ -109,7 +109,7 @@ func triage() -> void:
 		bx(r, Vector3((x0 + xm) * .5, 2.68, (a + b) * .5), Vector3(half, .03, b - a + .2), str(tent[2]), false, Basis(Vector3.BACK, tilt))
 		bx(r, Vector3((xm + x1) * .5, 2.68, (a + b) * .5), Vector3(half, .03, b - a + .2), str(tent[2]), false, Basis(Vector3.BACK, -tilt))
 	# The back wall's tarp, one of its ties gone; a side flap torn loose.
-	bx(r, Vector3(x1 + .02, 1.45, (z0 + zm) * .5), Vector3(.03, 1.7, zm - z0 - .2), "#2a4a86", false, Basis(Vector3.FORWARD, .05))
+	bx(r, Vector3(x1 + .02, 1.45, (z0 + zm) * .5), Vector3(.03, 1.7, zm - z0 - .2), "#2a4a86", true, Basis(Vector3.FORWARD, .05))
 	bx(r, Vector3(x1 + .2, .85, zm + 1.6), Vector3(.03, 1.5, 1.9), "#c4c8c4", false, Basis(Vector3.UP, .5) * Basis(Vector3.FORWARD, .25))
 	# The cots: aluminium legs and rails, olive canvas; the last one kicked onto its side.
 	for i in COTS.size():
@@ -275,11 +275,11 @@ static func quiet_shadows(v: Node) -> void:
 
 # ---------------------------------------------------------------- the host
 
+## 0.75: placed to wait (`mission.spawn_lurker`): made exactly there, but only when nobody sees that spot.
 func _dread_spawn(m, at: Vector3) -> void:
 	var wp: Vector3 = m.ground(world(at) + Vector3.UP * .3)
 	if not wp.is_finite(): wp = world(at)
-	var z = m.spawn(wp, false)
-	if z != null: z.asleep = false
+	m.spawn_lurker(wp, m._next_variant(), false, func(z) -> void: z.asleep = false)
 
 ## Where the squad is (`who`, street-local): the bags, the train, the stair; then the kiosk's seal.
 func dread_host(m, who: Array) -> void:

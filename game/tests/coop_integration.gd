@@ -182,10 +182,28 @@ func run() -> void:
 		await frames(2)
 	await frames(20)
 	check(m.stage==16 and m.outer_street!=null and not bool(m.flags.get("board",false)),"everyone ready: entered Outer Street (stage %d)" % m.stage)
-	m.debug_complete()
+	# 0.68: across the bridge the run goes on: the board loads the hospital; its flare ends the campaign.
+	for i in 3:
+		if bool(m.flags.get("board",false)) or m.stage>=m.HOSPITAL: break
+		m.debug_complete()
+		await frames(10)
+	check(bool(m.flags.get("bridge_out",false)) and (bool(m.flags.get("board",false)) or m.stage==m.HOSPITAL),"Outer Street complete -> across the bridge (stage %d)" % m.stage)
+	for i in 2400:
+		if session._load_done: break
+		await frames(1)
+	session._board_ready()
+	await frames(20)
+	check(m.stage==m.HOSPITAL and m.hospital!=null,"everyone ready: outside the hospital (stage %d)" % m.stage)
 	m.debug_complete()
 	await frames(10)
-	check(m.stage==m.WON and session.last_results,"Outer Street complete -> final campaign results")
+	# 0.73: through Doctor Louie's door the Rip Room; the door at its fifth floor's top ends the campaign for now.
+	for i in 2400:
+		if session._load_done and session.chapters_loaded.has("riproom"): break
+		await frames(1)
+	check(m.stage==m.RIPROOM and m.riproom!=null,"the hospital done: through Doctor Louie's door into the Rip Room (stage %d)" % m.stage)
+	m.debug_complete()
+	await frames(10)
+	check(m.stage==m.WON and session.last_results,"the Rip Room's door at the top -> final campaign results")
 	check(start.distance_to(Vector3.ZERO)<6,"starts inside house")
 	if "--network-host" in OS.get_cmdline_user_args(): await create_timer(2,true).timeout
 	report()
@@ -195,7 +213,8 @@ func clear_wave(m, p: Dictionary, at: Vector3) -> int:
 	var peak := 0
 	for i in 600:
 		p.pos = at
-		if m.wave_left==0 and m.back_left==0 and m.enemies.is_empty(): break
+		# (0.75: and none held on its way out of a hidden spawn point.)
+		if m.wave_left==0 and m.back_left==0 and m.enemies.is_empty() and m.director.held_count()==0: break
 		m.tick(.12)
 		peak = maxi(peak,m.enemies.size())
 		for k in m.enemies.keys():

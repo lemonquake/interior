@@ -20,6 +20,7 @@ const RADIUS := 52.0                # m round a player that is filled in
 const FLOORS := 3                   # floors looked for under one place
 const LINK_EXPAND := 70             # cells a link round a corner may search
 const RISE := 2.6                   # m: no link between floors further apart than this
+const NEAR_FIRST := 900             # lattice steps squared (30 steps, ~54 m: the whole new circle): built ahead of the older queue
 
 var nav: InteriorZombieNav
 ## id -> [position, lattice Vector2i, links PackedInt32Array]
@@ -52,7 +53,10 @@ var _seeded: Array[Vector2i] = []
 
 func seed_around(points: Array) -> void:
 	var span := int(ceil(RADIUS / (InteriorZombieNav.CELL * SPACING)))
-	var fresh: Array = []
+	# (0.77: the new points by their distance in buckets, nearest first, instead of sorted by a script comparison:
+	# a new circle is ~2600 points, and its sort was 9-18 ms of one tick when the squad came somewhere new.)
+	var buckets: Array = []
+	var fresh_n := 0
 	for p: Vector3 in points:
 		if not p.is_finite():
 			continue
@@ -86,15 +90,28 @@ func seed_around(points: Array) -> void:
 				if _seen.has(l):
 					continue
 				_seen[l] = p.y
-				fresh.append([dx * dx + dz * dz, l])
+				var d2 := dx * dx + dz * dz
+				if buckets.is_empty(): buckets.resize(span * span + 1)
+				if buckets[d2] == null: buckets[d2] = []
+				buckets[d2].append(l)
+				fresh_n += 1
 		_seeded.append(mid)
 		if _seeded.size() > 64:
 			_seeded.remove_at(0)
-	if fresh.is_empty():
+	if fresh_n == 0:
 		return
-	fresh.sort_custom(func(a, b): return int(a[0]) < int(b[0]))
-	for f in fresh:
-		_queue.append(f[1])
+	# 0.75: what is round the players NOW is built first (scripts/coop/spawn_director.gd places the infected on these
+	# nodes): the new circle's near part goes ahead of whatever was queued from where they were (after a long run or a
+	# debug jump that was thousands of points, and nothing near them was built for a minute).
+	var front: Array[Vector2i] = []
+	for d2 in buckets.size():
+		var at = buckets[d2]
+		if at == null: continue
+		if d2 <= NEAR_FIRST: front.append_array(at)
+		else: _queue.append_array(at)
+	if not front.is_empty():
+		front.append_array(_queue)
+		_queue = front
 
 ## Builds for at most `budget` microseconds. Returns true while there is more to do.
 ## 0.65: a new node's links (node, neighbour pairs) are looked at here, a pair at a time inside the budget: one
@@ -179,9 +196,14 @@ func _build(l: Vector2i, near_y: float) -> void:
 				_link_todo.append(o)
 
 ## The world changed in `box` (a door, a gate, the back door broken in): the links there are looked at again.
+## 0.77: the links are dropped at once, but walked again in `grow`'s budget (the queue new nodes' links wait in): the
+## laboratory's door opening walked every link round it here in one tick, each over ground just forgotten, 120 ms.
+## Only the nodes at the box's own heights are touched (a lattice square holds every floor above it too).
 func refresh_box(box: AABB) -> void:
 	var lo := lattice_of(box.position) - Vector2i.ONE
 	var hi := lattice_of(box.end) + Vector2i.ONE
+	var y_lo := box.position.y - RISE - 1.0
+	var y_hi := box.end.y + RISE + 1.0
 	var touched: Array[int] = []
 	for lx in range(lo.x, hi.x + 1):
 		for lz in range(lo.y, hi.y + 1):
@@ -189,7 +211,9 @@ func refresh_box(box: AABB) -> void:
 			if here == null:
 				continue
 			for id: int in here:
-				touched.append(id)
+				var y: float = (nodes[id][0] as Vector3).y
+				if y >= y_lo and y <= y_hi:
+					touched.append(id)
 	for id in touched:
 		for o: int in (nodes[id][2] as PackedInt32Array):
 			var lo_links: PackedInt32Array = nodes[o][2]
@@ -205,8 +229,9 @@ func refresh_box(box: AABB) -> void:
 			if other == null:
 				continue
 			for o: int in other:
-				if absf((nodes[o][0] as Vector3).y - (nodes[id][0] as Vector3).y) <= RISE and _walk(nodes[id][0], nodes[o][0]):
-					_link(id, o)
+				if absf((nodes[o][0] as Vector3).y - (nodes[id][0] as Vector3).y) <= RISE:
+					_link_todo.append(id)
+					_link_todo.append(o)
 	_component_dirty = true
 
 func _link(a: int, b: int) -> void:

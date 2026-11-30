@@ -144,7 +144,8 @@ func light_at(point: Vector3, walls := true) -> float:
 			dead = true
 			continue
 		var light: Light3D = entry[0]
-		if not light.visible or light.light_energy < .03 or not light.is_visible_in_tree():
+		# (0.81: and one taken out of the tree, a model being swapped: it lights nothing.)
+		if not light.visible or light.light_energy < .03 or not light.is_inside_tree() or not light.is_visible_in_tree():
 			continue
 		var at := light.global_position
 		var to := point - at

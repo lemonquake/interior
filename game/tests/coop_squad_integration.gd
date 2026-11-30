@@ -59,7 +59,8 @@ func run() -> void:
 		m.enemies.erase(k)
 	# One infected 6 m up the street, facing us.
 	var at: Vector3 = m.ground(stand+Vector3(0,0,6))
-	m.spawn(at)
+	# (0.74: a townsperson of the usual health: a random kind could be a maintenance man, half as tough again.)
+	m.spawn_exact(at,false,false,0)
 	var key: int = m.next_id
 	var z = m.enemies[key]
 	z.asleep = true
@@ -121,7 +122,7 @@ func run() -> void:
 	for id in session.bots.bots: session.bots.bots[id].body.global_position = stand+Vector3(randf_range(-1,1),.1,-1.5)
 	var made := 0
 	for i in 5:
-		if m.spawn(m.ground(stand+Vector3(randf_range(-2,2),0,12+i*1.5))): made += 1
+		if m.spawn_exact(m.ground(stand+Vector3(randf_range(-2,2),0,12+i*1.5))): made += 1
 	var kills_before := 0
 	var shots_before := 0
 	for id in session.team:

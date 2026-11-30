@@ -17,7 +17,11 @@ GAME = os.path.join(ROOT, 'game')
 OUT = os.path.join(GAME, 'assets', 'boot_manifest.json')
 # Loaded the first time they are used in play (a zombie, a weapon from the debug menu): read up front as well,
 # so the first shot or the first spawn never stops the game to read a file.
-EXTRA_DIRS = ['assets/built', 'assets/zombies', 'assets/characters', 'assets/audio/sfx', 'assets/audio/zombies', 'assets/models/story']
+# (0.75.1: and the arsenal's own models, 'assets/models/guns': a weapon laid on the ground read its model on that
+# frame, 100-470 ms, on every peer.)
+# (0.78: the inventory's attachment models and item pictures; the gear is under assets/characters.)
+EXTRA_DIRS = ['assets/built', 'assets/zombies', 'assets/characters', 'assets/audio/sfx', 'assets/audio/zombies', 'assets/models/story',
+              'assets/models/guns', 'assets/models/attachments', 'assets/ui/items']
 EXTRA_TYPES = ('.glb', '.ogg', '.wav', '.png', '.jpg', '.tres', '.res')
 
 

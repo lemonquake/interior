@@ -45,7 +45,9 @@ func run() -> void:
 	var m = session.mission
 	session.harmless = true
 	var o: Vector3 = m.Street.ORIGIN
-	var bot: int = -1
+	# (0.75.1: 0 for none: the first squad AI's id is -1 (session.add_bot), so "-1 for none" took the AI for none
+	# and never put it down before the charge: Heavy-arm went for it, nearer, one run in three.)
+	var bot: int = 0
 	for id: int in session.team:
 		if session.is_bot(id): bot = id
 	game.story.flashlight.on = false
@@ -134,7 +136,7 @@ func run() -> void:
 	# --- the charge
 	session.harmless = false
 	session.team[1].hp = 200
-	if bot != -1: session.team[bot].hp = 0
+	if bot != 0: session.team[bot].hp = 0
 	boss.position = m.ground(o + Vector3(24.0, 0, 567.0))
 	boss.reset_physics_interpolation()
 	stand(o + Vector3(24.0, 0, 553.0), 0.0)
@@ -250,7 +252,7 @@ func run() -> void:
 	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(g + Vector3(.6, 1.0, -1.0), g + Vector3(.6, 1.0, 1.5), 2)).is_empty(), "the gate swung open, the way clear")
 
 	# --- names however far
-	if bot != -1:
+	if bot != 0:
 		session.team[bot].hp = 200
 		session.team[bot].pos = game.player.global_position + Vector3(0, 0, -60.0)
 		session.update_avatars()
@@ -261,7 +263,7 @@ func run() -> void:
 
 	# --- out
 	stand(g + Vector3(0, 0, -1.5), 0.0)
-	if bot != -1: session.team[bot].pos = g + Vector3(1, 0, -1.5)
+	if bot != 0: session.team[bot].pos = g + Vector3(1, 0, -1.5)
 	for i in 40:
 		await frames(5)
 		if bool(m.flags.get("board", false)): break

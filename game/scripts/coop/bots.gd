@@ -20,6 +20,8 @@ const Mission := preload("res://scripts/coop/mission.gd")
 ##   one watching behind. It follows orders from the voice menu: follow, hold here, fall back, backup, let's go,
 ##   check this out.
 const Street := preload("res://scripts/coop/street.gd")
+const SquadPose := preload("res://scripts/coop/squad_pose.gd")
+const SquadHolds := preload("res://scripts/coop/gun_holds.gd")
 const EYE := 1.45
 const THINK := .125
 const LINES_GAP := 1300           # ms between two lines from the whole squad
@@ -56,6 +58,8 @@ class Bot:
 	var path := PackedVector3Array()
 	var path_wait := 0.0
 	var path_goal := Vector3.INF
+	## 0.81: searches in a row that ran out of time (each waits twice as long before the next: `_move`).
+	var aborts := 0
 	var dest := Vector3.ZERO
 	var run := false
 	var face := Vector3.ZERO
@@ -168,6 +172,19 @@ func _tick(b: Bot, delta: float) -> void:
 		_decide(b,p,now)
 	_move(b,p,delta)
 	_aim_and_fire(b,p,delta,now)
+	# 0.75: what the others see it do with its gun (scripts/coop/squad_pose.gd): up while it fights someone, the
+	# reload in its own time.
+	var flags := SquadPose.F_DRAWN
+	if b.target>=0: flags |= SquadPose.F_AIM | SquadPose.F_ADS
+	var r_t := 0.0
+	var r_len := 0.0
+	if p.get("reloading",false):
+		flags |= SquadPose.F_RELOAD
+		r_len = float(b.gun.reload)
+		r_t = clampf(r_len-b.reload_left,0.0,r_len)
+	# (0.84: [12] its weapon, [13] no stroke, [14] how fast it goes.)
+	var held := SquadHolds.index_of("ar15" if b.gun.rifle else "glock17")
+	p.act = PackedFloat32Array([flags,r_t,r_len,0.0,0.0,0.0,1.0,0.0,0.0,-1.0,0.0,0.0,held,-1.0,Vector2(b.body.velocity.x,b.body.velocity.z).length(),0.0])
 	p.pos = b.body.global_position
 	p.yaw = b.yaw
 	p.pitch = b.pitch
@@ -481,6 +498,10 @@ func _supply(b: Bot, needed: bool) -> Vector3:
 			for i in mission.street.rifles.size():
 				if mission.flags.get("rifle%d"%i,false): continue
 				var at: Vector3 = mission.street.rifles[i].global_position
+				# (0.81: walked to on the floor in front of the crate, on its own side, not to the crate's top: the
+				# top's cell is somewhere no way leads, and every search toward it ran out of time.)
+				var flat := Vector3(me.x-at.x,0,me.z-at.z)
+				if flat.length()>.01: at = Vector3(at.x,me.y,at.z)+flat.normalized()*minf(.9,flat.length())
 				var d := me.distance_to(at)
 				if d<14.0 and not b.said.has("guns"):
 					b.said["guns"] = 0
@@ -517,6 +538,29 @@ func reward(id: int, what: String) -> void:
 		"refill":
 			b.reserve = 300 if b.gun.rifle else 180
 			b.mag = int(b.gun.mag)
+
+## 0.75.1: every squad AI on its feet sent to stand at one of `spots` (in turn) for `secs`, as if told to hold there
+## (escape's hide: "Inside. Lights off." is for them too). Before, one walked in only behind its leader: with the
+## quiet trail it kept four steps back and stopped in the doorway when the leader stopped just inside, or went for a
+## pickup in the corridor, and the door waited the full 40 s and shut with it outside. Returns the ids sent.
+func send_all(spots: Array, secs: float) -> Array:
+	var sent: Array = []
+	if spots.is_empty(): return sent
+	for b: Bot in bots.values():
+		if not session.team.has(b.id) or int(session.team[b.id].hp)<=0: continue
+		b.order = "hold"
+		b.order_at = spots[sent.size()%spots.size()]
+		b.order_until = Time.get_ticks_msec()+int(secs*1000.0)
+		b.think = 0.0
+		b.path.clear()
+		sent.append(b.id)
+	return sent
+
+## The squad AI in `ids` let go of a hold `send_all` gave (an order given since stays).
+func release(ids: Array, spots: Array) -> void:
+	for id in ids:
+		var b: Bot = bots.get(id)
+		if b!=null and b.order=="hold" and b.order_at in spots: b.order_until = 0
 
 ## An order from the voice menu: `key` said by `speaker`.
 func heard(speaker: int, key: String) -> void:
@@ -567,7 +611,8 @@ func _move(b: Bot, p: Dictionary, delta: float) -> void:
 	# 0.50: in the school, the next point on the open stair when what it heads for is on another floor; 0.63: multi-tier Outer Street steering.
 	var dest: Vector3 = b.dest
 	# 0.68: the hospital's floors.
-	if mission.stage==mission.HOSPITAL and mission.hospital!=null: dest = mission.hospital.steer(me,b.dest,mission.flags)
+	if mission.stage==mission.RIPROOM and mission.riproom!=null: dest = mission.riproom.steer(me,b.dest,mission.flags)
+	elif mission.stage==mission.HOSPITAL and mission.hospital!=null: dest = mission.hospital.steer(me,b.dest,mission.flags)
 	elif mission.stage>=16 and mission.outer_street!=null: dest = mission.outer_street.steer(me,b.dest,mission.flags)
 	elif mission.school!=null: dest = mission.school.steer(me,b.dest)
 	# 0.51: the maintenance ladder is climbed by hand; in the duct it goes on hands and knees.
@@ -605,8 +650,13 @@ func _move(b: Bot, p: Dictionary, delta: float) -> void:
 				nav.search_deadline = 0
 				if nav.search_aborted:
 					nav.search_aborted = false
-					b.path_wait = .05
+					# (0.81: twice as long after each one in a row, up to a second: a goal it cannot reach (a rifle on
+					# the soldiers' crates, up on their tops) ran a whole 4 ms search every third tick, for as long as
+					# it wanted it: 3-4 ms of every tick in front of the mart. It still thinks and moves every tick.)
+					b.path_wait = minf(.05*pow(2.0,float(b.aborts)),1.0)
+					b.aborts += 1
 				else:
+					b.aborts = 0
 					b.path = found
 					b.path_goal = dest
 					b.path_wait = .7

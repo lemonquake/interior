@@ -1,4 +1,4 @@
-extends "res://scripts/coop/hospital_world.gd"
+extends "res://scripts/coop/hospital_louie.gd"
 ## 0.68: the hospital chapter (mission stage 18; scripts/coop/hospital_world.gd lays it down). Built on every peer
 ## behind the long bridge's chapter board, never before. The way:
 ##   the street outside: ambulances, police, doctors and nurses who stay there; every way blocked but the doors ->
@@ -8,8 +8,11 @@ extends "res://scripts/coop/hospital_world.gd"
 ##   ground floor is put away but for the lobby the balcony looks down into) -> Doctor Berido, hiding in the sterile
 ##   supply room behind the theatre, in only through the low hole in its partition -> the cafeteria's kitchen, the
 ##   ladder into the duct, the crawl to the records room's grille -> the bookcase, the hidden stair -> the third
-##   floor, quiet (the second floor put away): five things for the laboratory's door -> the laboratory: its people,
-##   the doctor's story, Doctor Lucky -> the catwalk's ladder to the roof, the flare.
+##   floor, quiet (the floor's hatch rolls over the stair; the second floor put away): five things for the laboratory's
+##   door -> the laboratory: its people, the doctor's story, Doctor Lucky -> the catwalk's ladder to the roof.
+## 0.73: on the roof Doctor Louie stops the squad before the flare and takes them along his hallway to the Rip Room's
+## door (scripts/coop/hospital_louie.gd); the board there loads the Rip Room (mission stage 19).
+## 0.69: the beats, the pharmacy and the furniture of care are scripts/coop/hospital_dread.gd's (`dread*`).
 ##
 ## Host: `host_tick` (progress from where the squad is, the people, the seals' flags, the zones' infected, the talk),
 ## `interact`. Every peer: `sync` (the shutter, the fire door, the bookcase, the big door, the pod, the put-away
@@ -35,10 +38,14 @@ const STEPS := [
 	["hosp_story", "Listen to Doctor Berido."],
 	["hosp_lucky_dead", "Kill Doctor Lucky."],
 	["hosp_roof", "Up the ladder on the catwalk to the roof."],
-	["hosp_flare", "Fire the flare to signal for help."],
+	["hosp_louie", "Speak to Doctor Louie."],
+	["hosp_louie_talk", "Listen to Doctor Louie."],
+	["hosp_hall", "Follow Doctor Louie."],
+	["hosp_ripdoor", "Wait while Doctor Louie opens the door."],
+	["hosp_rip_talk", "Listen to Doctor Louie."],
 ]
 const PROMPTS := {"hosp_talk": "E  •  Speak to the doctors", "hosp_listen": "E  •  Go on", "hosp_berido": "E  •  Speak to Doctor Berido",
-	"hosp_bookcase": "E  •  Pull the bookcase", "hosp_give": "E  •  Give Doctor Berido what you found", "hosp_flare": "E  •  Fire the flare"}
+	"hosp_bookcase": "E  •  Pull the bookcase", "hosp_give": "E  •  Give Doctor Berido what you found", "hosp_louie": "E  •  Speak to Doctor Louie"}
 ## Who is outside (the survivors' models) and how each stands.
 const PEOPLE := [["doctor_m", "idle"], ["nurse_f", "idle_hurt"], ["police_1", "idle"], ["doctor_f", "idle_look"], ["police_2", "idle"], ["nurse_m", "idle_hurt"]]
 const OUTSIDE_TALK := [
@@ -75,8 +82,6 @@ const POOL_LAB := [77, 78, 79, 80, 75, 76, 77, 79]
 var lucky
 var people: Array = []
 var doc
-var gone: Array = []
-var _m
 var _shutter_t := 0.0
 var _fire_door: Node3D
 var _book_t := 0.0
@@ -88,9 +93,6 @@ var _seen := {}
 var _bob := 0.0
 ## Host.
 var _zones_done := {}
-var _talk_q: Array = []
-var _talk_wait := 0.0
-var _talker := 0
 var _doc_state := "hide"
 var _doc_path := PackedVector3Array()
 var _doc_path_wait := 0.0
@@ -100,7 +102,6 @@ var _work_t := 0.0
 var _lab_spawned := false
 var _wave_sent := false
 var _lucky_at := -1.0
-var _win_t := -1.0
 
 func build(street: Node3D) -> void:
 	var t0 := Time.get_ticks_usec()
@@ -108,8 +109,10 @@ func build(street: Node3D) -> void:
 	name = "Hospital"
 	rng.seed = int(s.get("seed_value") if s.get("seed_value") != null else 508) * 71 + 6811
 	build_hospital()
+	dread()
+	louie_world()
 	_make_areas()
-	commit(220.0, 90.0, [R_SKY], 600.0)
+	commit(220.0, 90.0, [R_SKY], 600.0, [R_SKY])
 	print("INTERIOR_COOP_HOSPITAL built in %d ms (%d lamps)" % [int((Time.get_ticks_usec() - t0) / 1000), lamps.size()])
 
 ## (every peer, after `build`) The people outside, the dead, Doctor Berido in his hiding place, the five things.
@@ -152,6 +155,11 @@ func after_build(m) -> void:
 		m.add_child(n)
 		Shine.apply(n)
 		item_nodes[str(it[0])] = n
+	louie_after(m)
+	# 0.77: the stream ring over the whole hospital (scripts/coop/stream_ring.gd), on every peer (0.81: a zone of the
+	# world ring, scripts/stream_world.gd).
+	stream_label = "hospital"
+	stream_start(m.session.main if m.session != null else null)
 
 func _item_mesh(kind: String) -> Node3D:
 	var n := Node3D.new()
@@ -182,7 +190,6 @@ func got(flags: Dictionary) -> int:
 	return n
 
 func objective(flags: Dictionary) -> String:
-	if bool(flags.get("hosp_flare", false)): return "The flare is up."
 	for st: Array in STEPS:
 		if bool(flags.get(st[0], false)): continue
 		if st[0] == "hosp_items":
@@ -222,8 +229,7 @@ func candidate(at_w: Vector3, flags: Dictionary, talking: bool) -> String:
 		for it: Array in ITEMS:
 			if bool(flags.get("hosp_got_" + str(it[0]), false)) and not bool(flags.get("hosp_gave_" + str(it[0]), false)): carried = true
 		if carried and d.is_finite() and p.distance_to(d) < 2.8: return "hosp_give"
-	if bool(flags.get("hosp_lucky_dead", false)) and not bool(flags.get("hosp_flare", false)) and p.distance_to(FLARE + Vector3(0, 0, 7.0)) < 2.2: return "hosp_flare"
-	return ""
+	return louie_candidate(p, flags)
 
 func interact(m, id: int, action: String) -> void:
 	var f: Dictionary = m.flags
@@ -257,39 +263,10 @@ func interact(m, id: int, action: String) -> void:
 			_work_t = 0.0
 			said = "That's everything. Stand back. I don't know what's still alive behind it."
 		if said != "": m.say("Doctor Berido\n" + said, 7)
-	elif action == "hosp_flare":
-		f.hosp_flare = true
-		_win_t = 4.0
-		print("INTERIOR_COOP_HOSPITAL flare")
-
-## The host's talk: one line at a time on everyone's screen; E (or time) goes on.
-func _say_all(m, lines: Array, who: int) -> void:
-	_talk_q = lines.duplicate()
-	_talker = who
-	_talk_wait = .2
-
-func _talk_tick(m, delta: float) -> void:
-	if _talk_q.is_empty(): return
-	_talk_wait -= delta
-	if _talk_wait > 0.0: return
-	var line: Array = _talk_q.pop_front()
-	var who: String = line[0]
-	if who == "{P}":
-		var slot: int = int(m.session.team[_talker].slot) if m.session.team.has(_talker) else 0
-		who = m.session.NAMES[slot % m.session.NAMES.size()]
-	var text: String = line[1]
-	m.say(who + "\n" + text, 60)
-	_talk_wait = clampf(2.6 + text.length() * .062, 4.5, 13.0)
-	if _talk_q.is_empty(): _talk_wait = -1.0
-
-func talking() -> bool: return not _talk_q.is_empty()
+	elif action == "hosp_louie":
+		louie_talk(m, id)
 
 # ---------------------------------------------------------------- the host's night
-
-func _flag(m, key: String) -> void:
-	if bool(m.flags.get(key, false)): return
-	m.flags[key] = true
-	print("INTERIOR_COOP_HOSPITAL ", key)
 
 func host_tick(m, delta: float, living: Array) -> void:
 	var humans: Array = []
@@ -312,11 +289,11 @@ func host_tick(m, delta: float, living: Array) -> void:
 	var third := 0
 	for lp: Vector3 in who:
 		if lp.z > 1.2 and lp.y < 3.0 and absf(lp.x) < 24.0: inside += 1
-		if lp.y > 3.8 and lp.x > -15.8: up += 1
+		if lp.y > 3.8 and lp.x > -15.3: up += 1
 		if lp.y > 3.8: _flag(m, "hosp_upstairs")
 		if lp.y > 6.6 and lp.y < 8.2 and lp.x < -21.0 and lp.z > 19.0: _flag(m, "hosp_ladder")
 		if lp.y > 3.8 and lp.y < 6.6 and lp.x > -11.0 and lp.x < -3.0 and lp.z > 25.0 and lp.z < 33.5 and bool(f.get("hosp_ladder", false)): _records(m)
-		if lp.y > 8.0 and lp.y < 12.0 and lp.x < 4.0: third += 1
+		if lp.y > 8.2 and lp.y < 12.0 and lp.x < 4.0 and not (lp.x > -11.0 and lp.x < -3.0 and lp.z > 33.3): third += 1
 		if lp.y > 15.5: _flag(m, "hosp_roof")
 	if inside > 0: _flag(m, "hosp_inside")
 	if not who.is_empty() and inside == who.size() and not bool(f.get("hosp_shut", false)):
@@ -336,7 +313,13 @@ func host_tick(m, delta: float, living: Array) -> void:
 		_doc_state = "door"
 		m.say("Doctor Berido\nNobody was supposed to come up here. This whole floor belongs to the laboratory.", 8)
 		_free_enemies(m, func(p: Vector3) -> bool: return p.y < 8.0)
+	m._tt_mark("hosp flags")
 	_doctor(m, delta, who)
+	m._tt_mark("hosp doctor")
+	dread_host(m, delta, who)
+	m._tt_mark("hosp dread")
+	louie_host(m, delta, who)
+	m._tt_mark("hosp louie")
 	if _doc_state == "work":
 		_work_t += delta
 		if _work_t > 6.0 and not bool(f.get("lab_open", false)):
@@ -371,9 +354,6 @@ func host_tick(m, delta: float, living: Array) -> void:
 			_flag(m, "hosp_lucky_dead")
 			m.say("Doctor Berido\nIt's over... The roof. The ladder is up on the catwalk. Go, signal them.", 9)
 	_zones_tick(m, anyone)
-	if _win_t > 0.0:
-		_win_t -= delta
-		if _win_t <= 0.0: m._win_hospital()
 
 func _records(m) -> void:
 	if bool(m.flags.get("hosp_records", false)): return
@@ -503,7 +483,15 @@ func _walk_doc(m, to_w: Vector3, delta: float, speed: float) -> void:
 	if _doc_path_wait <= 0.0 or _doc_path.is_empty():
 		_doc_path_wait = .7
 		m.nav.space = m.get_world_3d().direct_space_state
-		_doc_path = m.nav.path(doc.position, aim)
+		# (0.69: at most 4 ms of a tick, as the squad AI's searches; out of time, he keeps his way and tries again.)
+		m.nav.search_aborted = false
+		m.nav.search_deadline = Time.get_ticks_usec() + 4000
+		var found: PackedVector3Array = m.nav.path(doc.position, aim)
+		m.nav.search_deadline = 0
+		if m.nav.search_aborted:
+			m.nav.search_aborted = false
+			_doc_path_wait = .1
+		else: _doc_path = found
 	var goal := aim
 	while not _doc_path.is_empty() and Vector2(_doc_path[0].x - doc.position.x, _doc_path[0].z - doc.position.z).length() < .45:
 		_doc_path.remove_at(0)
@@ -574,7 +562,8 @@ func _zones() -> Array:
 		{"id": "lobby", "at": [Vector3(0, 0, 2.0)], "r": 6.0, "gate": "", "z": [[Vector3(-6, 0, 13), "sleep", POOL_F1], [Vector3(4, 0, 13.5), "feed", POOL_F1], [Vector3(7, 0, 4), "wander", POOL_F1], [Vector3(-3, 0, 8), "sleep", POOL_F1], [Vector3(-8, 0, 12), "wander", POOL_F1]], "d": [[Vector3(-2.0, 0, 9.6), "ammo"]]},
 		{"id": "hall", "at": [Vector3(11, 0, 8)], "r": 5.0, "gate": "", "z": [[Vector3(15, 0, 7.5), "feed", POOL_F1], [Vector3(17, 0, 9), "sleep", POOL_F1], [Vector3(13, 0, 9.2), "wander", POOL_F1]], "d": []},
 		{"id": "er", "at": [Vector3(14, 0, 11.5)], "r": 4.0, "gate": "", "z": [[Vector3(11.8, 0, 19.0), "sleep", POOL_F1], [Vector3(18.2, 0, 19.0), "feed", POOL_F1], [Vector3(21, 0, 17), "wander", POOL_F1], [Vector3(16, 0, 15.8), "feed", POOL_F1], [Vector3(22, 0, 12.5), "sleep", POOL_F1], [Vector3(12, 0, 15.6), "wander", POOL_F1]], "d": [[Vector3(17.0, 1.1, 13.6), "kit"]]},
-		{"id": "back", "at": [Vector3(22, 0, 25)], "r": 5.0, "gate": "", "z": [[Vector3(10, 0, 31.5), "wander", POOL_F1], [Vector3(2, 0, 31.5), "feed", POOL_F1], [Vector3(-6, 0, 31.4), "sleep", POOL_F1], [Vector3(9, 0, 34.6), "sleep", POOL_F1], [Vector3(-12, 0, 31.5), "wander", POOL_F1]], "d": [[Vector3(18.0, 0, 31.5), "ammo"]]},
+		{"id": "back", "at": [Vector3(22, 0, 25)], "r": 5.0, "gate": "", "z": [[Vector3(10, 0, 31.5), "wander", POOL_F1], [Vector3(2, 0, 31.5), "feed", POOL_F1], [Vector3(-7.2, 0, 32.4), "sleep", POOL_F1], [Vector3(9, 0, 34.6), "sleep", POOL_F1], [Vector3(-13.2, 0, 32.2), "wander", POOL_F1]], "d": [[Vector3(18.0, 0, 31.5), "ammo"]]},
+		{"id": "pharmacy", "at": [PHARMACY_DOOR + Vector3(0, 0, -.6)], "r": 2.2, "gate": "", "z": [[Vector3(-6.6, 0, 34.8), "sleep", POOL_F1], [Vector3(-2.0, 0, 33.6), "feed", POOL_F1]], "d": [[Vector3(-5.0, 0, 34.6), "kit"], [Vector3(-3.0, 0, 34.9), "ammo"]]},
 		{"id": "stairs", "at": [Vector3(-15, 0, 31.5)], "r": 4.0, "gate": "", "z": [[Vector3(-19, 0, 29.5), "sleep", POOL_F1], [Vector3(-19.5, F2, 23.2), "wander", POOL_F1]], "d": []},
 		{"id": "f2c", "at": [Vector3(-14, F2, 23)], "r": 4.0, "gate": "", "z": [[Vector3(-6, F2, 23), "wander", POOL_F2], [Vector3(8, F2, 22.6), "feed", POOL_F2], [Vector3(14, F2, 23.6), "sleep", POOL_F2], [Vector3(20, F2, 22.8), "wander", POOL_F2]], "d": [[Vector3(-10.0, F2, 24.4), "ammo"]]},
 		{"id": "cafe", "at": [Vector3(-13, F2, 19.5)], "r": 4.0, "gate": "", "z": [[Vector3(-17, F2, 4), "sleep", POOL_CAFE], [Vector3(-14.4, F2, 7), "feed", POOL_CAFE], [Vector3(-12.2, F2, 9.6), "sleep", POOL_CAFE], [Vector3(-12, F2, 13), "wander", POOL_CAFE], [Vector3(-16, F2, 16), "wander", POOL_CAFE], [Vector3(-21.6, F2, 18.6), "feed", POOL_CAFE], [Vector3(-11.6, F2, 3), "sleep", POOL_CAFE]], "d": [[Vector3(-19.4, F2 + 1.05, 9.0), "kit"]]},
@@ -608,7 +597,7 @@ func _zones_tick(m, anyone: Array) -> void:
 # ---------------------------------------------------------------- every peer
 
 func sync(flags: Dictionary, delta: float, viewer := Vector3.INF) -> void:
-	_lamps_tick(flags)
+	_lamps_tick(dread_flags(flags))
 	# The doctor where the host has him.
 	if doc != null and not _m.multiplayer.is_server() and flags.has("hosp_doc"):
 		var a: Array = flags.hosp_doc
@@ -617,6 +606,7 @@ func sync(flags: Dictionary, delta: float, viewer := Vector3.INF) -> void:
 		doc.rotation.y = lerp_angle(doc.rotation.y, float(a[3]), 1.0 - exp(-10.0 * delta))
 		doc.pose(str(a[4]))
 	# The lockdown shutter down over the whole front, then the street put away.
+	if bool(flags.get("hosp_shut", false)) and shutter_shape.disabled and not (R_LOBBY in gone): shutter_shape.disabled = false
 	if bool(flags.get("hosp_shut", false)) and _shutter_t < 1.0:
 		if _shutter_t == 0.0:
 			sound(world(h(0, 6.0, .5)), "res://assets/audio/siege/rattle.ogg", 4.0, 16.0)
@@ -688,15 +678,17 @@ func sync(flags: Dictionary, delta: float, viewer := Vector3.INF) -> void:
 			if viewer.is_finite() and viewer.distance_to(n.global_position) < 6.0: sound(n.global_position, "res://assets/audio/sfx/key_pickup.ogg", -2.0, 4.0)
 	# The specimens turning in their tanks.
 	_bob += delta
-	if not (R_LAB in gone) and roots[R_LAB].visible:
+	if not (R_LAB in gone) and roots[R_LAB].visible and not bool(flags.get("hosp_lucky_dead", false)):
 		for b: Array in brains:
 			var n: Node3D = b[0]
 			if not is_instance_valid(n): continue
 			n.position = (b[1] as Vector3) + Vector3.UP * sin(_bob * .6 + float(b[2])) * .12
 			n.rotation.y += delta * .15
-	if bool(flags.get("hosp_flare", false)): _flare_tick(delta)
+	louie_sync(flags, delta)
+	dread_sync(flags, delta, viewer)
 	if not viewer.is_finite(): return
 	_view(local(viewer) - HO, flags)
+	stream_tick(viewer + Vector3.UP * 1.6)
 
 ## Roots put away on every peer: hidden, stopped, their meshes let go of a little each frame; the dead lying there and
 ## (host) the infected there freed.
@@ -730,6 +722,7 @@ func _put_away(list: Array, label_text: String) -> void:
 ## What is drawn from where the viewer is (hospital-local): their own floor, the lobby from its balcony, the next
 ## floor from the stairs that lead to it.
 func _view(v: Vector3, flags: Dictionary) -> void:
+	if has_meta("hold_view"): return
 	var vis := []
 	vis.resize(roots.size())
 	vis.fill(false)
@@ -745,11 +738,13 @@ func _view(v: Vector3, flags: Dictionary) -> void:
 		vis[R_LOBBY] = lobby_x
 		vis[R_OUT] = lobby_x and v.z < 22.0
 		vis[R_F1] = v.x < -15.0 or lobby_x
-		vis[R_F3] = v.x > -11.0 and v.x < -3.0 and v.z > 33.4
+		# (0.76: from the records room too: up through its broken tiles the hidden stair's well was the void.)
+		vis[R_F3] = v.x > -11.0 and v.x < -3.0 and v.z > 25.0
 	else:
 		vis[R_F3] = true
 		vis[R_LAB] = v.x > 2.0 or bool(flags.get("lab_open", false))
 		vis[R_F2] = v.y < 9.5 and v.x > -11.0 and v.x < -2.0 and v.z > 33.4
+		vis[R_HALL] = v.y > 11.0
 	for g: int in gone: vis[g] = false
 	for i in roots.size():
 		if roots[i].visible != vis[i]: roots[i].visible = vis[i]
@@ -897,7 +892,7 @@ func spot_w(at: Vector3) -> Vector3: return world(hv(at))
 
 # ---------------------------------------------------------------- debug
 
-## (host, debug) The chapter done as play would do it: up to the flare.
+## (host, debug) The chapter done as play would do it: up to Doctor Louie's door (mission `_leave_hospital` follows).
 func debug_finish(m) -> void:
 	for st: Array in STEPS: m.flags[st[0]] = true
 	for it: Array in ITEMS:
@@ -908,8 +903,46 @@ func debug_finish(m) -> void:
 	m.flags.hosp_f2_shut = true
 	m.flags.lucky_out = true
 	_lab_spawned = true
-	if lucky != null: lucky.debug_kill()
-	_win_t = .05
+	# (0.71: he is made and killed even when the squad never met him: his body lies in the laboratory, as in play.)
+	_lucky_made(m).debug_kill()
+	louie_settle(m, ["hosp_roof", "hosp_louie_talk", "hosp_hall", "hosp_ripdoor", "hosp_rip_talk"])
+
+## 0.71 (host): Doctor Lucky's fight, made now if it is not yet (a jump or the Bosses page reaching him early).
+func _lucky_made(m):
+	if lucky == null:
+		lucky = LUCKY.new()
+		add_child(lucky)
+		lucky.setup(m, self)
+	m.flags.lucky_out = true
+	_lucky_at = -1.0
+	return lucky
+
+## 0.71 (host, debug): the Bosses page's Doctor Lucky: "kill" (offscreen, everything his death sets off as in play:
+## the flatline, Doctor Berido's words, the way to the roof), "revive" (out of his pod again, the chapter's end undone),
+## "hp <0..1>", "freeze", a move ("leap", "wall", "scream").
+func debug_lucky(m, what: String, value := 1.0) -> String:
+	if m.stage != m.HOSPITAL: return "Doctor Lucky is in the hospital's laboratory: jump to Doctor Lucky first."
+	var l = _lucky_made(m)
+	match what:
+		"kill":
+			if l.state == "dead": return "Doctor Lucky is already dead."
+			l.debug_kill()
+			_doc_state = "hide2"
+			return "Doctor Lucky is dead: the way to the roof is open."
+		"revive":
+			for k in ["hosp_lucky_dead", "hosp_roof", "hosp_louie", "hosp_louie_talk", "hosp_hall", "hosp_ripdoor", "hosp_rip_talk"]: m.flags[k] = false
+			_doc_state = "hide2"
+			return l.debug_revive()
+		"hp": return l.debug_health(value)
+		"freeze":
+			l.frozen = not l.frozen
+			return "Doctor Lucky frozen: he stands still." if l.frozen else "Doctor Lucky moves again."
+	return l.debug_force(what)
+
+## 0.71: what the Bosses page shows of Doctor Lucky: [state, hp, max hp, frozen].
+func lucky_status() -> Array:
+	if lucky == null: return ["none", 0.0, 0.0, false]
+	return [lucky.state, lucky.hp, lucky.max_hp, lucky.frozen]
 
 ## (host, debug) A jump into the chapter: the flags up to there set, the parts behind counted as reached, the doctor
 ## where play would have him.
@@ -920,10 +953,11 @@ func debug_settle(m, upto: Array) -> void:
 		f.hosp_talked = true
 		f.hosp_shut = true
 		_shutter_t = .999
-	var behind := {"hosp_inside": ["lobby"], "hosp_upstairs": ["hall", "er", "back", "stairs"], "hosp_berido": ["f2c", "wardb", "or", "nurse", "balcony"],
+	var behind := {"hosp_inside": ["lobby"], "hosp_upstairs": ["hall", "er", "back", "pharmacy", "stairs"], "hosp_berido": ["f2c", "wardb", "or", "nurse", "balcony"],
 		"hosp_ladder": ["cafe", "warda"], "hosp_third": ["third"]}
 	for k: String in upto:
 		for zid: String in behind.get(k, []): _zones_done[zid] = true
+	dread_settle(m, upto)
 	if "hosp_upstairs" in upto: f.hosp_f1_shut = true
 	if "hosp_third" in upto: f.hosp_f2_shut = true
 	if "hosp_items" in upto:
@@ -944,9 +978,9 @@ func debug_settle(m, upto: Array) -> void:
 		_doc_state = "story"
 		_lucky_at = .5
 	if "hosp_lucky_dead" in upto:
-		f.lucky_out = true
-		_lucky_at = -1.0
-		if lucky != null: lucky.debug_kill()
+		# (0.71: a jump past him kills him offscreen: he is made if the squad never met him, and his body lies there.)
+		_lucky_made(m).debug_kill()
 		_doc_state = "hide2"
 	elif not ("hosp_story" in upto) and "hosp_berido_talk" in upto and not ("hosp_records" in upto):
 		_put_doc(m, Vector3(13.0, F2, 31.0))
+	louie_settle(m, upto)

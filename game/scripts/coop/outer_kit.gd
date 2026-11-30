@@ -5,6 +5,8 @@ extends Node3D
 ## has to stop, real lights few and faded with distance, the flickering ones (`lamps`) run by `_lamps_tick`.
 
 const HorrorLiquid := preload("res://scripts/horror_liquid.gd")
+## 0.75: every doorway a wall is built with is a place the infected may come from (scripts/coop/spawn_director.gd).
+const SPAWNS := preload("res://scripts/coop/spawn_director.gd")
 const SCHOOL_TEX := {"checker": 1.2, "corridor": 1.2, "classroom": 1.2, "ceiling": 1.2, "board": 2.0, "cream": 2.6, "green": 2.0}
 
 var s: Node3D
@@ -23,8 +25,53 @@ var _flags_seen := {}
 var _now := 0.0
 ## 0.67: the root each glow material was made in (`glow_piece`), so a lamp knows its root (`_lamp_root`).
 var _glow_root := {}
+## 0.77: the stream ring (scripts/coop/stream_ring.gd): only what lies within its radius of this peer's camera is
+## drawn and worked out. Made by `stream_start` once a district stands; run by `stream_tick` each frame.
+const StreamRing := preload("res://scripts/coop/stream_ring.gd")
+var streamer
+
+## (every peer, once the district and everything placed in it stand) The ring over every root, its radius by the
+## game's quality (phones their own). `skip`: nodes left alone. 0.81: a zone of the world ring (scripts/stream_world.gd,
+## main's `stream`), which ticks it with this peer's camera; `label` names the zone (`stream_label`, else the node's
+## name). Behind a board (`now`): indexed in one go; during play: a slice a frame.
+var stream_label := ""
+var _world: Node
+func stream_start(main, skip: Array = [], now := true) -> void:
+	var t := Time.get_ticks_usec()
+	var world = main.get("stream") if main != null else null
+	var lab := stream_label if stream_label != "" else str(name)
+	if world != null and is_instance_valid(world):
+		_world = world
+		streamer = world.add(lab, roots, skip, now)
+		return
+	streamer = StreamRing.new()
+	streamer.label = lab
+	if main != null:
+		var phone: bool = main.get("mobile") == true
+		var q: int = clampi(int(main.get("quality") if main.get("quality") != null else 2), 0, StreamRing.RADIUS.size() - 1)
+		streamer.radius = StreamRing.PHONE_RADIUS if phone else float(StreamRing.RADIUS[q])
+	if "--no-stream" in OS.get_cmdline_user_args(): streamer.enabled = false
+	streamer.index(roots, skip)
+	print("INTERIOR_STREAM %s: %d things in %d cells, radius %.0f m (%.1f ms)" % [lab, streamer.items, streamer.cells.size(), streamer.radius, (Time.get_ticks_usec() - t) / 1000.0])
+
+## (every peer, every frame) A ring of its own (no world ring: a test's bare scene) ticked with this eye; the world
+## ring ticks its zones itself.
+func stream_tick(eye: Vector3) -> void:
+	if streamer != null and (_world == null or not is_instance_valid(_world)): streamer.tick(eye)
+
+## (every peer, at its seal) The district put away: its zone leaves the world ring (what is out stays out).
+func stream_stop() -> void:
+	if streamer == null: return
+	if _world != null and is_instance_valid(_world) and _world.ring_of(streamer.label) == streamer: _world.drop(streamer.label)
+	else: streamer.forget(false)
 
 func world(at: Vector3) -> Vector3: return s.position + at if s != null else at
+
+## 0.75: a doorway (kit-space centre of the opening at its floor, the wall's normal; at least a body wide and tall)
+## told to the spawn director, both sides of it.
+func doorway(at: Vector3, normal: Vector3, width: float, height: float) -> void:
+	if width >= .7 and height >= 1.85:
+		SPAWNS.doorway(world(at), normal)
 func local(w: Vector3) -> Vector3: return w - s.position if s != null else w
 
 func make_roots(names: Array) -> void:
@@ -63,10 +110,24 @@ func mat(id: String) -> Material:
 	_mats[id] = m
 	return m
 
+## 0.74: two materials' faces drawn in one plane flicker (z-fighting: tools/surface_audit.py found 460 such pairs in the
+## hospital and the Rip Room: a door frame's head flush with its lintel, a wainscot's end with its wall's, a duct's
+## floor with the ceiling tiles). With `zguard` on, every box and cylinder drawn is grown by a hair that is the same for
+## each material and differs between them (0.6 to 4.2 mm, given out in turn); of two faces in one plane one is always
+## in front. Colliders keep the size they were given.
+var zguard := false
+var _zg := {}
+func _grow(id: String) -> float:
+	if not zguard: return 0.0
+	if not _zg.has(id): _zg[id] = .0006 * float(1 + _zg.size() % 7)
+	return _zg[id]
+
 ## A box in root `r`; `collide` gives it a collider in that root's body.
 func bx(r: int, at: Vector3, size: Vector3, id: String, collide := false, basis := Basis.IDENTITY) -> CollisionShape3D:
-	if not _kits[r].has(id): _kits[r][id] = InteriorBoxKit.new()
-	_kits[r][id].box(size, Transform3D(basis, at))
+	if not _kits[r].has(id):
+		_kits[r][id] = InteriorBoxKit.new()
+		if InteriorBoxKit.trace: InteriorBoxKit.trace_ids[_kits[r][id].get_instance_id()] = id
+	_kits[r][id].box(size + Vector3.ONE * (_grow(id) * 2.0), Transform3D(basis, at))
 	if not collide: return null
 	return solid(r, at, size, basis)
 
@@ -79,13 +140,27 @@ func solid(r: int, at: Vector3, size: Vector3, basis := Basis.IDENTITY) -> Colli
 	bodies[r].add_child(c)
 	return c
 
+## 0.71: a round collider (a pier, a post, a drum): what is drawn round stops a body round, not at a box's corners.
+func solid_cyl(r: int, at: Vector3, radius: float, h: float) -> CollisionShape3D:
+	var c := CollisionShape3D.new()
+	var round := CylinderShape3D.new()
+	round.radius = radius
+	round.height = h
+	c.shape = round
+	c.position = at
+	bodies[r].add_child(c)
+	return c
+
 ## A box between two corners (min, max), with or without a collider.
 func span(r: int, lo: Vector3, hi: Vector3, id: String, collide := false) -> CollisionShape3D:
 	return bx(r, (lo + hi) * .5, (hi - lo).abs(), id, collide)
 
 func cyl(r: int, at: Vector3, radius: float, h: float, id: String, basis := Basis.IDENTITY, sides := 10) -> void:
-	if not _kits[r].has(id): _kits[r][id] = InteriorBoxKit.new()
-	_kits[r][id].cylinder(radius, h, sides, Transform3D(basis, at))
+	if not _kits[r].has(id):
+		_kits[r][id] = InteriorBoxKit.new()
+		if InteriorBoxKit.trace: InteriorBoxKit.trace_ids[_kits[r][id].get_instance_id()] = id
+	var g := _grow(id)
+	_kits[r][id].cylinder(radius + g, h + g * 2.0, sides, Transform3D(basis, at))
 
 func bar(r: int, a: Vector3, b: Vector3, thick: float, id: String) -> void:
 	var d := b - a
@@ -150,7 +225,12 @@ func railing(r: int, a: Vector3, b: Vector3, h := 1.1, id := "#3a3e3c", collide 
 	for f in [.35, .7]: pipe(r, a + Vector3.UP * h * f, b + Vector3.UP * h * f, .015, id, 5)
 	if collide:
 		var flat := Vector3(d.x, 0, d.z)
-		solid(r, (a + b) * .5 + Vector3.UP * (h * .5 + .1), Vector3(.12, h + .2, flat.length()), Basis(Vector3.UP, atan2(flat.x, flat.z)))
+		# (0.74: a rail up a stair has its collider up the stair too: it was a level box at the flight's middle height,
+		# a wall of nothing over the lower steps and no rail at all over the upper ones.)
+		if absf(d.y) > .05 and flat.length() > .1:
+			solid(r, (a + b) * .5 + Vector3.UP * (h * .5 + .1), Vector3(.12, h + .2, d.length()), Basis.looking_at(d.normalized(), Vector3.UP))
+		else:
+			solid(r, (a + b) * .5 + Vector3.UP * (h * .5 + .1), Vector3(.12, h + .2, flat.length()), Basis(Vector3.UP, atan2(flat.x, flat.z)))
 
 func label(r: int, at: Vector3, words: String, height: float, yaw: float, color := Color(.92, .9, .84), glow := false, reach := 30.0) -> Label3D:
 	var l := Label3D.new()
@@ -246,6 +326,8 @@ func _lamps_tick(flags: Dictionary) -> void:
 		var g: StandardMaterial3D = d.g
 		if l != null and not is_instance_valid(l): continue
 		if l != null and not l.is_inside_tree(): continue
+		# (0.77: nor one past its own fade from this peer's camera: not drawn (scripts/coop/stream_ring.gd).)
+		if streamer != null and l != null and l.distance_fade_enabled and streamer.beyond(l.global_position, l.distance_fade_begin + l.distance_fade_length): continue
 		var lit := true
 		var gate: String = d.gate
 		if gate != "":
@@ -293,6 +375,8 @@ func _lamp_root(d: Dictionary) -> int:
 ## A model from assets/models (`path` like "street/jeepney"), its meshes drawn out to `reach`.
 func place(r: int, path: String, at: Vector3, yaw_deg := 0.0, scale := 1.0, tilt := Vector3.ZERO, reach := 90.0) -> Node3D:
 	var n: Node3D = InteriorModelKit.place(roots[r], path, at, yaw_deg, scale, "bottom", tilt)
+	# (0.71: drawn solid, solid where it is drawn.)
+	InteriorModelKit.fit_if_solid(bodies[r], n, path)
 	if n != null:
 		for g in n.find_children("*", "GeometryInstance3D", true, false):
 			(g as GeometryInstance3D).visibility_range_end = reach
@@ -370,7 +454,13 @@ func road_car(r: int, model: String, at: Vector3, yaw: float, burnt := false, co
 	var n := vehicle(r, model, Transform3D(basis, at), pal, 160.0)
 	if collide:
 		var sz: Vector3 = CAR_BOX.get(model, Vector3(1.8, 1.5, 4.6))
-		solid(r, at + basis * Vector3(0, sz.y * .5, 0), sz, basis)
+		# (0.76, measured off the models: the pickup's open bed is 1.1 m high, not its cab's 1.78: a box to the cab's top
+		# over the bed was a wall of nothing; the van wreck's open door stands out past its box and was walked through.)
+		if model == "pickup_wreck":
+			solid(r, at + basis * Vector3(0, .89, -.745), Vector3(sz.x, 1.78, 3.81), basis)
+			solid(r, at + basis * Vector3(0, .55, 1.905), Vector3(sz.x, 1.1, 1.49), basis)
+		else: solid(r, at + basis * Vector3(0, sz.y * .5, 0), sz, basis)
+		if model == "van_wreck": solid(r, at + basis * Vector3(1.2, .955, -.255), Vector3(.5, 1.39, 1.19), basis)
 	return n
 
 func stain(r: int, kind: String, at: Vector3, yaw: float, length: float, width: float, alpha := .92) -> void:
@@ -461,18 +551,33 @@ func sound(at: Vector3, path: String, volume := 0.0, unit := 12.0) -> void:
 	a.finished.connect(a.queue_free)
 
 ## Paper, trash, leaves scattered flat (no colliders), `n` pieces round `c` in `spread` (x, z).
-func litter(r: int, c: Vector3, spread: Vector2, n: int, kinds := ["#d8d4c4", "#b8b0a0", "#6a6458", "#e8e4d8", "#3a5a8a", "#8a3a2a"]) -> void:
+## (0.76: each piece a hair higher than the last of seven: two papers of two colours lying in one plane flickered;
+## `avoid` (x, z) is left bare: the bridge's litter lay in the air over the hole in its deck. The random draws are the
+## same as before, so nothing else laid down after it moves.)
+func litter(r: int, c: Vector3, spread: Vector2, n: int, kinds := ["#d8d4c4", "#b8b0a0", "#6a6458", "#e8e4d8", "#3a5a8a", "#8a3a2a"], avoid := Rect2()) -> void:
 	for i in n:
-		var at := c + Vector3(rng.randf_range(-spread.x, spread.x), .012, rng.randf_range(-spread.y, spread.y))
-		bx(r, at, Vector3(rng.randf_range(.08, .32), .01, rng.randf_range(.06, .24)), kinds[rng.randi() % kinds.size()], false, Basis(Vector3.UP, rng.randf() * TAU))
+		var at := c + Vector3(rng.randf_range(-spread.x, spread.x), .009 + .0007 * (i % 7), rng.randf_range(-spread.y, spread.y))
+		var size := Vector3(rng.randf_range(.08, .32), .01, rng.randf_range(.06, .24))
+		var kind: String = kinds[rng.randi() % kinds.size()]
+		var yaw := rng.randf() * TAU
+		if avoid.has_area() and avoid.grow(.3).has_point(Vector2(at.x, at.z)): continue
+		bx(r, at, size, kind, false, Basis(Vector3.UP, yaw))
 
 ## Rubble: concrete chunks heaped round `c` (no colliders: whatever stops a body there is laid down on its own).
-func rubble(r: int, c: Vector3, spread: Vector3, n: int, id := "concrete_wall_008|#9a9282") -> void:
+## (0.74: heaped from the ground up, on a broken core in two tiers: every chunk rests on the ground or on the tier under
+## it, half sunk; it used to be scattered through a box, chunks hanging a metre up with nothing under them.)
+func rubble(r: int, c: Vector3, spread: Vector3, n: int, id := "concrete_wall_008|#9a9282", core := false, collide := false) -> void:
+	var tiers := [[.8, .45], [.45, .9]] if core else []
+	for t: Array in tiers:
+		var hgt: float = spread.y * float(t[1]) * (.5 if t == tiers[1] else 1.0)
+		var y0: float = 0.0 if t == tiers[0] else spread.y * .45
+		bx(r, c + Vector3(0, y0 + hgt * .5 - .02, 0), Vector3(spread.x * float(t[0]) * 2.0, hgt, spread.z * float(t[0]) * 2.0), id, collide, Basis(Vector3.UP, rng.randf_range(-.3, .3)))
 	for i in n:
 		var u := Vector3(rng.randf_range(-1, 1), rng.randf(), rng.randf_range(-1, 1))
-		var at := c + Vector3(u.x * spread.x, u.y * spread.y * (1.0 - absf(u.x) * .6), u.z * spread.z)
 		var sz := Vector3(rng.randf_range(.2, .9), rng.randf_range(.15, .6), rng.randf_range(.2, .8))
-		bx(r, at, sz, id, false, Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-.5, .5)))
+		var m := maxf(absf(u.x), absf(u.z))
+		var under := 0.0 if not core else (spread.y * .9 if m < .4 else (spread.y * .45 if m < .75 else 0.0))
+		bx(r, c + Vector3(u.x * spread.x, under + sz.y * .25, u.z * spread.z), sz, id, false, Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-.3, .3)))
 
 ## Rebar sticking out of a broken concrete edge.
 func rebar(r: int, c: Vector3, along: Vector3, n: int, out: Vector3) -> void:
@@ -541,7 +646,7 @@ func _soft_dot() -> ImageTexture:
 	return _dot
 
 ## The kits made into meshes, one per material per root; the moon (render layer 2) only on the roots above ground.
-func commit(reach_up := 300.0, reach_down := 140.0, far_roots: Array = [], far := 1800.0) -> void:
+func commit(reach_up := 300.0, reach_down := 140.0, far_roots: Array = [], far := 1800.0, wide_roots: Array = []) -> void:
 	for i in _kits.size():
 		var down := i in under
 		var reach: float = reach_down if down else (far if i in far_roots else reach_up)
@@ -551,8 +656,13 @@ func commit(reach_up := 300.0, reach_down := 140.0, far_roots: Array = [], far :
 			mesh.visibility_range_end = reach
 			if id.begins_with("glass") or id.begins_with("glow") or id.begins_with("#12") or id == "puddle":
 				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		InteriorColourBatch.commit_kits(roots[i], _kits[i], mat, dress)
+		InteriorColourBatch.commit_kits(roots[i], _kits[i], mat, dress, 400.0 if i in wide_roots else InteriorColourBatch.CELL)
 		if not down:
 			for g in roots[i].find_children("*", "GeometryInstance3D", true, false):
 				(g as GeometryInstance3D).layers |= 2
+		# 0.72 (phones: a draw is most of a frame's processor time there): the plain static models placed here (`place`)
+		# drawn instanced, a draw per mesh per 24 m square (scripts/static_instancer.gd): Market Row's toy shop alone
+		# was 140 draws of the same dolls. Anything scripted, simulated, lit, a tree or with a shot proxy is left as it
+		# is, and so are the models code keeps hold of (the bolt cutters, the rocking chair, the brains).
+		(preload("res://scripts/static_instancer.gd")).batch(roots[i], [""], ["bolt_cutters", "rockingchair", "brain"])
 	_kits.clear()

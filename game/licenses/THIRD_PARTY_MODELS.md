@@ -379,3 +379,43 @@ and bone, scaled up, painted. CC BY 4.0: https://creativecommons.org/licenses/by
 | Game asset | In-game name | Original title | Author | Source |
 |---|---|---|---|---|
 | heavyarm | Heavy-arm (Mang Dado, the rear gate's guard) | Boss Zombie Sculpted | shaz13 | https://sketchfab.com/3d-models/fa85d0ef26bd4dba9445ff5dd3baa1bd |
+
+## 0.83: 29 more guns (Sketchfab via Objaverse; Creative Commons Attribution 4.0, one CC0)
+
+Downloaded by `tools/assets/fetch_guns.py`, processed by `tools/blender/story/process_guns.py` (joined, re-oriented, rescaled to the
+real weapon's length, loose parts and stray objects removed, some normals rebuilt, sockets added, textures resized and re-encoded)
+into `game/assets/models/guns/`. The in-game names are invented. CC BY 4.0 models: credit the author, link the licence
+(https://creativecommons.org/licenses/by/4.0/) and note that they were modified. The VSS Vintorez is CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/), credited anyway.
+
+| Game asset | In-game name | Original title | Author | Source | Licence |
+|---|---|---|---|---|---|
+| harrier_g36 | Harrier G36 | G36c | Sheikh Miah (Sketchfab: SheikhMiah) | https://sketchfab.com/3d-models/15843d0048d7420d82dfdb3a3ca252e8 | CC BY 4.0 |
+| clarion_f1 | Clarion F1 | FAMAS | Frostoise | https://sketchfab.com/3d-models/7d35e14ad8874d148ce9cc46e5765a6b | CC BY 4.0 |
+| warden_acr | Warden ACR | ACR | samanthacford | https://sketchfab.com/3d-models/a783be178c8843179eb4fd5060f1eae8 | CC BY 4.0 |
+| rampart_416 | Rampart 416 | HK 416 A7 (free download) | r4m | https://sketchfab.com/3d-models/a16768f0ffa24737a4fe324a411cfbd9 | CC BY 4.0 |
+| lancer_l58 | Lancer L-58 | FN FAL | The Unknown... (Sketchfab: 1514112) | https://sketchfab.com/3d-models/7f548d1f79f7418fad852f3d7293ec2c | CC BY 4.0 |
+| kestrel_k12 | Kestrel K-12 | AK-12 | rwroclav | https://sketchfab.com/3d-models/f78ad7ae10ad4335b3ad81be3ec15bb0 | CC BY 4.0 |
+| bulwark_g3 | Bulwark G3 | H&K G3 (of some description) | Neerhom_mod | https://sketchfab.com/3d-models/df987cb529fe4c7ba2dc643e649143bc | CC BY 4.0 |
+| osprey_fnc | Osprey FNC | FN FNC | Sasima | https://sketchfab.com/3d-models/aea35ab85ac74dbfbeb6e5be27a7dadd | CC BY 4.0 |
+| stormcrow_oc14 | Stormcrow OC-14 | OTs-14 "Groza" | Artem P (Sketchfab: temp0.crazy) | https://sketchfab.com/3d-models/402d762908ec4759bf919279d51b0de5 | CC BY 4.0 |
+| vulture_vhs2 | Vulture VHS-2 | HS Produkt VHS-2 Rifle | moog! (Sketchfab: TacticalGlaceon) | https://sketchfab.com/3d-models/ac28660865054dc19fbd77d3c5a1941f | CC BY 4.0 |
+| uzi | Uzi | Uzi | Kelisei Ventura (Sketchfab: frankestudios71) | https://sketchfab.com/3d-models/a6bdc3eced8c4fb990545d5b9b53abab | CC BY 4.0 |
+| wasp_u45 | Wasp U-45 | Ump.45 | Rahul Kumar Dey (Sketchfab: Elementbreeder) | https://sketchfab.com/3d-models/152fc06d0f484056a3748f3c10771a1b | CC BY 4.0 |
+| mamba_m10 | Mamba M-10 | Ingram Mac 10 | Faheem Yusuf (Sketchfab: FameProductions) | https://sketchfab.com/3d-models/a8d93858e7a2476db389ba3c05ca5a85 | CC BY 4.0 |
+| stinger_mp7 | Stinger MP7 | MP7 | Siedh | https://sketchfab.com/3d-models/d64bdb37ae224897917f6ad65a35a562 | CC BY 4.0 |
+| drummer_t28 | Drummer T-28 | Thompson submachine gun | Artem Goyko (Sketchfab: Artem.Goyko) | https://sketchfab.com/3d-models/5fe11dfebf734b4aa49c43545397abd1 | CC BY 4.0 |
+| volkov_pp41 | Volkov PP-41 | PPSh-41 | Artem Goyko (Sketchfab: Artem.Goyko) | https://sketchfab.com/3d-models/089bdfb09ada407da3e75cfcbe2180fe | CC BY 4.0 |
+| scorpio_v61 | Scorpio V-61 | Škorpion vz. 61 | kutejnikov | https://sketchfab.com/3d-models/07bc7764f1d2460586c2907ff7f32753 | CC BY 4.0 |
+| raptor_mpx | Raptor MPX | Sig Sauer MPX | energus | https://sketchfab.com/3d-models/9458e98bb37b4055ba5e32d296bf36bd | CC BY 4.0 |
+| eisen_mp40 | Eisen MP-40 | WW2 German MP40 | Tactical_Beard | https://sketchfab.com/3d-models/527929dafda34929a1e87031c8ddf689 | CC BY 4.0 |
+| jackal_e3 | Jackal E-3 | CZ Scorpion Evo3 A1 | AlexFinsher | https://sketchfab.com/3d-models/479b255cf4a247449945894ef4870541 | CC BY 4.0 |
+| bruin_sg12 | Bruin SG-12 | Saiga 12 Low Poly | Aldensin (Sketchfab: aldensinrblx) | https://sketchfab.com/3d-models/3d221db7a13a4dda982219f8bc2c2742 | CC BY 4.0 |
+| cyclone_aa12 | Cyclone AA-12 | AA-12 Redesign | Naudaff3D | https://sketchfab.com/3d-models/c68a127798084ca7b302d6066bc23a25 | CC BY 4.0 |
+| ranger_87 | Ranger 87 | Winchester model 1887 | ViktorKom | https://sketchfab.com/3d-models/eb83af210c194cd7a30e2e2883977f79 | CC BY 4.0 |
+| glacier_awm | Glacier AWM | AWM | ErhanMatur (Sketchfab: erhanmatur) | https://sketchfab.com/3d-models/bacc05ad5c074c9daa3aa7ca02766a6c | CC BY 4.0 |
+| sentinel_m24 | Sentinel M24 | M24 Bounty Hunter Sniper Rifle | Naudaff3D | https://sketchfab.com/3d-models/d40e74e2259549f5b025807163f1028c | CC BY 4.0 |
+| jaeger_k98 | Jaeger K98 | Kar98k | ARIA (Sketchfab: I_Live) | https://sketchfab.com/3d-models/c383b7ac23854314989773776e6c76ff | CC BY 4.0 |
+| marshal_m110 | Marshal M110 | KAC M110 | CloudyRain | https://sketchfab.com/3d-models/df9e38fe9c674c30bd212daccd11414a | CC BY 4.0 |
+| whisper_vss | Whisper VSS | Special Sniper Rifle VSS Vintorez | Arms Museum (Sketchfab: ArmsMuseum) | https://sketchfab.com/3d-models/4d5d8c1b7b79429abfa4816f18330089 | CC0 1.0 |
+| vigil_g28 | Vigil G28 | HK G28 Sniper Rifle | trolosqlfod | https://sketchfab.com/3d-models/997840668e1e4c1384c7220563323085 | CC BY 4.0 |

@@ -70,6 +70,11 @@ const DEAD := [
 	[Vector3(91.0, .15, 771.4), 0, -1.2, "death_back", .9, Vector3.ZERO],
 	[Vector3(92.0, 2.0, 852.0), 14, .4, "death_fwd", .9, Vector3(0, 0, 80)],
 	[Vector3(95.6, 2.0, 1012.0), 11, 2.8, "death_back", .95, Vector3.ZERO],
+	# 0.70: the checkpoint's soldiers on the far bank (one behind his sandbags, one where he was dragged, one out of
+	# the booth).
+	[Vector3(85.6, 0, 1104.2), 18, 2.3, "death_back", .95, Vector3.ZERO],
+	[Vector3(92.0, 0, 1111.6), 18, -.6, "death_fwd", .9, Vector3(0, 0, 40)],
+	[Vector3(105.4, 0, 1109.6), 18, 1.5, "death_crumple", .9, Vector3.ZERO],
 ]
 
 var built_usec := 0
@@ -88,7 +93,7 @@ func build(street: Node3D) -> void:
 	s = street
 	name = "OuterStreet"
 	rng.seed = int(s.get("seed_value") if s.get("seed_value") != null else 508) * 61 + 6301
-	make_roots(ROOT_NAMES + ROW_NAMES)
+	make_roots(ROOT_NAMES + ROW_NAMES + BANK_NAMES)
 	under = [R_STATION, R_TUNNEL]
 	ground()
 	lane()
@@ -108,10 +113,11 @@ func build(street: Node3D) -> void:
 	long_stair()
 	riverside()
 	build_row()
+	far_bank()
 	dread()
 	backdrop()
 	_make_areas()
-	commit(300.0, 140.0, [R_SKY, R_BRIDGE], 1800.0)
+	commit(300.0, 140.0, [R_SKY, R_BRIDGE, R_BANK], 1800.0, [R_SKY])
 	built_usec = Time.get_ticks_usec() - t0
 	print("INTERIOR_COOP_OUTER_STREET built in %d ms (%d lamps)" % [int(built_usec / 1000), lamps.size()])
 
@@ -136,6 +142,9 @@ func after_build(m) -> void:
 		m.victims.append(v)
 	# 0.67: the first half's dead (outer_dread.gd).
 	dread_dead(m)
+	# 0.81: Outer Street on the world ring (scripts/stream_world.gd), on every peer: indexed a slice a frame.
+	stream_label = "outer"
+	stream_start(m.session.main if m.session != null else null, [], false)
 
 # ---------------------------------------------------------------- objectives and the E key
 
@@ -222,7 +231,9 @@ func host_tick(m, delta: float, living: Array) -> void:
 		if lp.x > 39.0 and lp.x < 67.0 and lp.z > 760.3 and lp.z < 786.0 and lp.y > -1.0 and lp.y < 3.5: _row(m, "outer_mart")
 		if lp.x > 39.0 and lp.x < 67.0 and lp.z > 760.0 and lp.z < 786.0 and lp.y > 4.0: _row(m, "outer_upstairs")
 		if lp.x > 67.2 and lp.x < 79.0 and lp.z > 770.0 and lp.z < 786.0 and lp.y > 4.0: _row(m, "outer_boutique")
-		if lp.x > 40.0 and lp.z > 786.3 and lp.z < 810.0 and lp.y > -1.0 and lp.y < 3.0:
+		# Out onto the road past the pile; or (0.70) anyone already up on the bridge or through its far gate without it
+		# (a debug teleport there): the finale starts all the same, so crossing always ends the chapter.
+		if (lp.x > 40.0 and lp.z > 786.3 and lp.z < 810.0 and lp.y > -1.0 and lp.y < 3.0) or (lp.z > 812.0 and lp.x > 86.0 and lp.x < 102.0 and lp.y > -1.0) or past_gate(lp):
 			_row(m, "outer_out")
 			_finale(m)
 	# 0.67: the bags, the train's lights, the stair's dark; the kiosk's seal (outer_dread.gd).
@@ -246,13 +257,57 @@ func host_tick(m, delta: float, living: Array) -> void:
 		print("INTERIOR_COOP_OUTER zone %s: %d" % [zn.id, zn.z.size()])
 	if m.stage == 17:
 		_finale_t += delta
+		# 0.70: the gate rolling shut behind the squad; once it is shut, the chapter's board.
+		if bool(m.flags.get("bridge_gate", false)):
+			_gate_wait -= delta
+			if _gate_wait <= 0.0: _gate_closed(m)
+			return
 		while not _waves.is_empty() and _finale_t >= float(_waves[0]):
 			_waves.pop_front()
 			_horde(m, clampi(4 + 2 * m.session.team.size(), 6, 12))
+		# 0.70: everyone (the squad's people; the bots come with them) through the checkpoint's gate on the far bank.
 		var past := 0
 		for lp: Vector3 in who:
-			if lp.z > GOAL_Z and lp.x > GOAL_X0 and lp.x < GOAL_X1 and lp.y > 1.0: past += 1
-		if not who.is_empty() and past == who.size(): m._win_outer_street()
+			if past_gate(lp): past += 1
+		if not who.is_empty() and past == who.size(): _close_gate(m)
+
+## (host) 0.70: everyone is through the checkpoint: the bots brought through with them, and the gate rolls shut behind
+## them on whatever is still on the bridge (every peer: `gate_sync`, GATE_TIME). Once it is shut: `_gate_closed`.
+const GATE_TIME := 3.0
+var _gate_wait := 0.0
+func _close_gate(m) -> void:
+	if bool(m.flags.get("bridge_gate", false)): return
+	m.flags.bridge_gate = true
+	_gate_wait = GATE_TIME + .3
+	if m.session.bots != null: m.session.gather_bots(world(Vector3(94.0, 0, 1106.6)))
+	print("INTERIOR_COOP_OUTER through the checkpoint: its gate rolling shut behind the squad")
+
+## (host) The gate is shut: the nav reads it shut; whatever got through on the squad's heels is put down with the
+## chapter (as at PILCST's rear gate); the board comes up and the hospital loads behind it (mission `_win_outer_street`).
+func _gate_closed(m) -> void:
+	if bool(m.flags.get("bridge_out", false)): return
+	for k in m.enemies.keys():
+		var z = m.enemies[k]
+		if is_instance_valid(z) and not z.has_meta("boss") and past_gate(local(z.global_position)):
+			z.queue_free()
+			m.enemies.erase(k)
+	m.nav.forget_box(AABB(world(Vector3(GATE_X0 - 1.0, -1.0, GATE_Z - 1.0)), Vector3(GATE_X1 - GATE_X0 + 2.0, 5.0, 2.0)))
+	m._win_outer_street()
+
+## (every peer, `sync`) 0.70: the checkpoint's gate rolling shut (GATE_TIME): the motor, the beacon turning, the
+## clang at its post. Its collider moves with it.
+var _gate_t := 0.0
+func gate_sync(flags: Dictionary, delta: float) -> void:
+	if bank_gate == null or not bool(flags.get("bridge_gate", false)) or _gate_t >= 1.0: return
+	if _gate_t == 0.0:
+		sound(world(Vector3(101.5, 1.0, GATE_Z + .8)), "res://assets/audio/siege/rattle.ogg", 4.0, 14.0)
+		sound(world(Vector3(101.5, .8, GATE_Z + .8)), "res://assets/audio/nichols/arc_buzz.ogg", -4.0, 8.0)
+	_gate_t = move_toward(_gate_t, 1.0, delta / GATE_TIME)
+	bank_gate.position.x = lerpf(GATE_X0 + GATE_STOW, GATE_X0, smoothstep(0.0, 1.0, _gate_t))
+	if bank_beacon != null: bank_beacon.emission_energy_multiplier = 4.0 if fmod(_gate_t * 10.0, 1.0) < .5 else .3
+	if _gate_t >= 1.0:
+		sound(world(Vector3(GATE_X0, 1.4, GATE_Z)), "res://assets/audio/sfx/impactMetal_light_001.ogg", 6.0, 16.0)
+		if bank_beacon != null: bank_beacon.emission_energy_multiplier = 0.0
 
 ## (host) A food-court table brought under the broken escalator's end (anywhere near it, at rest or let go, even
 ## knocked on its side by the drag): it slides into place there, upright (TABLE_SPOT), and stays for good (frozen, a
@@ -381,6 +436,7 @@ func debug_settle(m, upto: Array) -> void:
 func sync(flags: Dictionary, delta: float, viewer := Vector3.INF) -> void:
 	_lamps_tick(flags)
 	dread_sync(flags, delta, viewer)
+	gate_sync(flags, delta)
 	if bool(flags.get("outer_shutter", false)) and _shutter_at < 1.0:
 		if _shutter_at == 0.0:
 			chain.visible = false
@@ -482,6 +538,8 @@ func _view(v: Vector3) -> void:
 		vis[R_MART] = v.z > 728.0
 		vis[R_BOUT] = v.z > 740.0
 		vis[R_BRIDGE] = v.z > 760.0
+		# (0.70: the far bank only once up on the bridge, past its first arch.)
+		vis[R_BANK] = v.z > 860.0
 	# (0.67: what was put away behind the kiosk's door stays away.)
 	for g: int in gone: vis[g] = false
 	for i in roots.size():
@@ -524,7 +582,8 @@ func _make_areas() -> void:
 		["bout_2f", [_box(Vector3(67.0, 3.8, 770.0), Vector3(79.0, 9.0, 786.0))]],
 		["bout_gf", [_box(Vector3(67.0, -.5, 770.0), Vector3(79.0, 3.8, 786.0))]],
 		["funeral", [_box(Vector3(83.0, -.5, 770.0), Vector3(97.0, 4.0, 786.0))]],
-		["bridge", [_box(Vector3(88.0, 1.0, 812.0), Vector3(100.0, 9.0, 1100.0))]],
+		["bridge", [_box(Vector3(88.0, 1.0, 812.0), Vector3(100.0, 9.0, 1086.0)), _box(Vector3(88.0, -1.0, 1086.0), Vector3(100.0, 9.0, 1100.5))]],
+		["bank", [_box(Vector3(8.0, -1.0, 1100.5), Vector3(182.0, 9.0, 1150.0))]],
 		["river_w", [_box(Vector3(-14.0, -1.0, 778.6), Vector3(31.0, 8.0, 808.0))]],
 		["river_e", [_box(Vector3(39.5, -1.0, 786.0), Vector3(106.0, 8.0, 812.0))]],
 	]
@@ -537,7 +596,7 @@ func _make_areas() -> void:
 	links = [
 		{"a": i.call("avenue"), "b": i.call("bus"), "pts": [Vector3(40.3, 0, 648.6), Vector3(40.3, 0, bf), Vector3(38.0, BUS_FLOOR, bf)], "gate": ""},
 		{"a": i.call("bus"), "b": i.call("plaza"), "pts": [Vector3(38.0, BUS_FLOOR, ff - .8), Vector3(38.3, BUS_FLOOR, ff), Vector3(40.3, 0, ff), Vector3(40.3, 0, 663.6)], "gate": ""},
-		{"a": i.call("plaza"), "b": i.call("terrace"), "pts": [Vector3(28.6, .15, 667.0), Vector3(27.0, .4, 667.0), Vector3(16.0, 4.8, 667.0), Vector3(13.5, TERRACE_Y, 667.0)], "gate": ""},
+		{"a": i.call("plaza"), "b": i.call("terrace"), "pts": [Vector3(28.6, .15, 666.1), Vector3(27.0, .4, 666.1), Vector3(16.0, 4.8, 666.1), Vector3(13.5, TERRACE_Y, 666.1)], "gate": ""},
 		{"a": i.call("terrace"), "b": i.call("overpass"), "pts": [Vector3(16.4, TERRACE_Y, 690.0), Vector3(18.5, 5.15, 690.0), Vector3(23.0, OVP_Y, 690.0)], "gate": ""},
 		{"a": i.call("overpass"), "b": i.call("plaza"), "pts": [Vector3(62.0, OVP_Y, 690.0), Vector3(65.0, OVP_Y, 687.0), Vector3(65.0, OVP_Y, 684.6), Vector3(65.0, .15, 672.2), Vector3(65.0, .15, 670.5)], "gate": ""},
 		{"a": i.call("plaza"), "b": i.call("well"), "pts": [Vector3(33.0, .15, 669.8), Vector3(33.0, .15, 672.2)], "gate": "outer_shutter"},
@@ -561,6 +620,8 @@ func _make_areas() -> void:
 		{"a": i.call("bout_gf"), "b": i.call("river_e"), "pts": [BOUT_WINDOW + Vector3(0, 0, -1.6), BOUT_WINDOW, BOUT_WINDOW + Vector3(0, 0, 1.8)], "gate": ""},
 		{"a": i.call("river_e"), "b": i.call("funeral"), "pts": [FUNERAL_DOOR + Vector3(0, 0, 1.8), FUNERAL_DOOR, FUNERAL_DOOR + Vector3(0, 0, -1.6)], "gate": ""},
 		{"a": i.call("river_e"), "b": i.call("bridge"), "pts": [Vector3(94.0, 0, 798.0), Vector3(94.0, 2.0, 814.0), Vector3(94.0, 2.0, 816.0)], "gate": ""},
+		# 0.70: down off the deck through the barricade's gap, the ramp, the checkpoint's gate (shut, its leaf stops them).
+		{"a": i.call("bridge"), "b": i.call("bank"), "pts": [Vector3(94.1, 2.0, 1074.0), Vector3(94.1, 2.0, 1084.0), Vector3(94.0, 0, 1098.0), Vector3(94.0, 0, 1102.4), Vector3(94.0, 0, 1104.0)], "gate": ""},
 	]
 
 func area_of(p: Vector3) -> int:
@@ -688,6 +749,15 @@ func review_views() -> Array:
 		["r26_bridge_gap", Vector3(92.0, 3.7, 918.0), Vector3(94.0, 2.0, 950.0)],
 		["r27_bridge_far", Vector3(94.0, 3.7, 1040.0), Vector3(94.0, 3.0, 1080.0)],
 		["r28_row_aerial", Vector3(60.0, 40.0, 830.0), Vector3(55.0, 0.0, 770.0)],
+		# 0.70: the far bank (outer_bank.gd).
+		["b01_bank_from_deck", Vector3(94.0, 3.7, 1050.0), Vector3(94.0, 2.0, 1110.0)],
+		["b02_ramp_to_gate", Vector3(93.0, 3.4, 1084.0), Vector3(95.0, 1.2, 1108.0)],
+		["b03_checkpoint", Vector3(92.0, 1.7, 1102.6), Vector3(106.0, 1.0, 1108.0)],
+		["b04_floodlight_back", Vector3(97.0, 1.7, 1111.0), Vector3(86.0, 3.0, 1100.0)],
+		["b05_riverfront_west", Vector3(88.0, 1.7, 1108.0), Vector3(40.0, 2.0, 1110.0)],
+		["b06_riverfront_east", Vector3(100.0, 1.7, 1108.0), Vector3(150.0, 2.0, 1108.0)],
+		["b07_side_street", Vector3(61.0, 1.7, 1110.0), Vector3(61.0, 2.0, 1135.0)],
+		["b08_bank_aerial", Vector3(94.0, 34.0, 1060.0), Vector3(94.0, 0.0, 1112.0)],
 		# 0.67: outer_dread.gd (the flags last: the kiosk's seal puts the first half away).
 		["d01_triage", Vector3(46.5, 1.7, 676.0), Vector3(53.0, .6, 682.0)],
 		["d02_triage_bags", Vector3(52.9, 1.7, 676.6), Vector3(51.6, .4, 680.6)],

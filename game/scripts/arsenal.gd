@@ -135,6 +135,41 @@ const WEAPONS := {
 		"velocity": 480.0, "velocity_spread": .0, "drag": 240.0, "damage": 150.0, "knock": 340.0, "sever": 1.8,
 		"pierce": true, "passes": 2, "keep": .45, "limb_pierce": true, "skip": false, "bore": 3.0,
 		"spread": [.002, .006, .02, .08], "ads_fov": -12.0}},
+	# ---------------------------------------------------------------- 0.82: the new weapons (work/v83/newguns/manifest.json)
+	# automatic rifles
+	"harrier_g36": {"class": "rifle", "name": "Harrier G36", "rarity": 1, "stats": {"mag": 30, "interval": .08, "automatic": true, "round": "5.56 mm", "damage": 43.0, "velocity": 900.0, "drag": 600.0, "knock": 90.0, "sever": .66, "punch": Vector3(2.2, 1.4, 3.9), "climb": Vector2(.011, .009), "spread": [.0042, .0032, .033, .13], "pitch": .9, "volume": 4.2, "ads_fov": -15.0, "hip_at": Vector3(.05, -.07, -.16)}},
+	"clarion_f1": {"class": "rifle", "name": "Clarion F1", "rarity": 2, "stats": {"mag": 25, "interval": .06, "automatic": true, "round": "5.56 mm", "damage": 42.0, "velocity": 960.0, "drag": 600.0, "knock": 88.0, "sever": .65, "punch": Vector3(2.0, 1.3, 3.6), "climb": Vector2(.013, .011), "spread": [.0042, .0034, .034, .14], "pitch": .95, "volume": 4.4, "ads_fov": -13.0, "ads_pace": .55, "hip_at": Vector3(.05, -.065, -.26)}},
+	"warden_acr": {"class": "rifle", "name": "Warden ACR", "rarity": 1, "stats": {"mag": 30, "interval": .095, "automatic": true, "round": "5.56 mm", "damage": 46.0, "velocity": 930.0, "drag": 600.0, "knock": 95.0, "sever": .7, "punch": Vector3(2.4, 1.5, 4.0), "climb": Vector2(.011, .009), "spread": [.004, .003, .03, .13], "pitch": .9, "volume": 4.4, "ads_fov": -15.0}},
+	"rampart_416": {"class": "rifle", "name": "Rampart 416", "rarity": 2, "stats": {"mag": 30, "interval": .07, "automatic": true, "round": "5.56 mm", "damage": 45.0, "velocity": 920.0, "drag": 600.0, "knock": 93.0, "sever": .68, "punch": Vector3(2.3, 1.5, 4.1), "climb": Vector2(.012, .01), "spread": [.0038, .0028, .03, .13], "pitch": .92, "volume": 4.5, "ads_fov": -15.0}},
+	"lancer_l58": {"class": "rifle", "name": "Lancer L-58", "rarity": 2, "stats": {"mag": 20, "interval": .09, "automatic": true, "round": "7.62x51", "damage": 62.0, "velocity": 840.0, "drag": 700.0, "knock": 158.0, "sever": 1.1, "passes": 2, "punch": Vector3(4.2, 2.4, 6.0), "climb": Vector2(.022, .02), "kick": .55, "spread": [.0035, .005, .042, .1], "pitch": .68, "volume": 5.6, "ads_fov": -13.0}},
+	"kestrel_k12": {"class": "rifle", "name": "Kestrel K-12", "rarity": 2, "stats": {"mag": 30, "interval": .086, "automatic": true, "round": "5.45x39", "damage": 44.0, "velocity": 900.0, "drag": 600.0, "knock": 92.0, "sever": .7, "punch": Vector3(2.0, 1.3, 3.7), "climb": Vector2(.01, .009), "spread": [.0042, .003, .03, .13], "pitch": .84, "volume": 4.4, "ads_fov": -16.0, "ads_pace": .52}},
+	"bulwark_g3": {"class": "rifle", "name": "Bulwark G3", "rarity": 2, "stats": {"mag": 20, "interval": .11, "automatic": true, "round": "7.62x51", "damage": 68.0, "velocity": 800.0, "drag": 700.0, "knock": 170.0, "sever": 1.15, "passes": 2, "punch": Vector3(4.6, 2.6, 6.3), "climb": Vector2(.027, .024), "kick": .62, "spread": [.0035, .005, .042, .1], "pitch": .64, "volume": 5.8, "ads_fov": -13.0}},
+	"osprey_fnc": {"class": "rifle", "name": "Osprey FNC", "rarity": 1, "stats": {"mag": 30, "interval": .088, "automatic": true, "round": "5.56 mm", "damage": 45.0, "velocity": 930.0, "drag": 600.0, "knock": 94.0, "sever": .7, "punch": Vector3(2.4, 1.5, 4.0), "climb": Vector2(.012, .01), "spread": [.0044, .0032, .033, .13], "pitch": .88, "volume": 4.4, "ads_fov": -14.0}},
+	"stormcrow_oc14": {"class": "rifle", "name": "Stormcrow OC-14", "rarity": 3, "stats": {"mag": 20, "interval": .085, "automatic": true, "round": "9x39", "damage": 58.0, "velocity": 300.0, "drag": 320.0, "knock": 130.0, "sever": .95, "pierce": true, "passes": 2, "punch": Vector3(3.2, 1.8, 4.6), "climb": Vector2(.016, .013), "spread": [.0045, .0035, .035, .13], "pitch": .9, "volume": 3.2, "ads_fov": -13.0, "hip_at": Vector3(.05, -.065, -.28)}},
+	"vulture_vhs2": {"class": "rifle", "name": "Vulture VHS-2", "rarity": 2, "stats": {"mag": 30, "interval": .071, "automatic": true, "round": "5.56 mm", "damage": 45.0, "velocity": 950.0, "drag": 600.0, "knock": 92.0, "sever": .7, "punch": Vector3(2.1, 1.4, 3.8), "climb": Vector2(.011, .009), "spread": [.0038, .003, .03, .14], "pitch": .94, "volume": 4.4, "ads_fov": -14.0, "hip_at": Vector3(.05, -.065, -.26)}},
+	# submachine guns
+	"uzi": {"class": "rifle", "name": "Uzi", "rarity": 1, "stats": {"mag": 32, "interval": .1, "automatic": true, "round": "9 mm", "damage": 34.0, "velocity": 400.0, "drag": 380.0, "knock": 66.0, "sever": .36, "pierce": false, "bore": 1.0, "punch": Vector3(1.4, 1.0, 2.5), "climb": Vector2(.009, .007), "spread": [.005, .003, .04, .16], "pitch": 1.08, "volume": 2.9, "ads_fov": -10.0, "ads_pace": .68, "hip_at": Vector3(.05, -.07, -.26)}},
+	"wasp_u45": {"class": "rifle", "name": "Wasp U-45", "rarity": 2, "stats": {"mag": 25, "interval": .1, "automatic": true, "round": ".45 ACP", "damage": 38.0, "velocity": 280.0, "drag": 260.0, "knock": 78.0, "sever": .42, "pierce": false, "bore": 1.0, "punch": Vector3(1.6, 1.2, 2.8), "climb": Vector2(.01, .008), "spread": [.0045, .0028, .036, .15], "pitch": .98, "volume": 3.1, "ads_fov": -12.0, "ads_pace": .66, "hip_at": Vector3(.05, -.07, -.2)}},
+	"mamba_m10": {"class": "rifle", "name": "Mamba M-10", "rarity": 1, "stats": {"mag": 30, "interval": .055, "automatic": true, "round": ".45 ACP", "damage": 30.0, "velocity": 280.0, "drag": 260.0, "knock": 66.0, "sever": .33, "pierce": false, "bore": 1.0, "punch": Vector3(1.6, 1.6, 2.8), "climb": Vector2(.018, .012), "spread": [.007, .004, .06, .17], "kick_aim": .9, "pitch": 1.0, "volume": 3.0, "ads_fov": -8.0, "ads_pace": .72, "hip_at": Vector3(.05, -.06, -.3)}},
+	"stinger_mp7": {"class": "rifle", "name": "Stinger MP7", "rarity": 2, "stats": {"mag": 40, "interval": .063, "automatic": true, "round": "4.6x30", "damage": 28.0, "velocity": 735.0, "drag": 400.0, "knock": 54.0, "sever": .3, "pierce": true, "passes": 2, "bore": 1.0, "punch": Vector3(1.0, .7, 2.0), "climb": Vector2(.007, .005), "spread": [.0042, .0022, .03, .17], "pitch": 1.15, "volume": 2.7, "ads_fov": -11.0, "ads_pace": .72, "hip_at": Vector3(.05, -.07, -.24)}},
+	"drummer_t28": {"class": "rifle", "name": "Drummer T-28", "rarity": 2, "stats": {"mag": 50, "interval": .086, "automatic": true, "round": ".45 ACP", "damage": 36.0, "velocity": 280.0, "drag": 260.0, "knock": 80.0, "sever": .45, "pierce": false, "bore": 1.0, "punch": Vector3(1.8, 1.3, 3.0), "climb": Vector2(.012, .01), "spread": [.005, .0032, .04, .15], "pitch": .9, "volume": 3.6, "draw": .65, "ads_fov": -10.0, "hip_at": Vector3(.05, -.07, -.16)}},
+	"volkov_pp41": {"class": "rifle", "name": "Volkov PP-41", "rarity": 2, "stats": {"mag": 71, "interval": .06, "automatic": true, "round": "7.62x25", "damage": 30.0, "velocity": 490.0, "drag": 380.0, "knock": 60.0, "sever": .34, "pierce": false, "bore": 1.0, "punch": Vector3(1.3, 1.0, 2.4), "climb": Vector2(.011, .008), "spread": [.0055, .0035, .045, .16], "pitch": 1.05, "volume": 3.3, "draw": .62, "ads_fov": -10.0, "hip_at": Vector3(.05, -.07, -.16)}},
+	"scorpio_v61": {"class": "rifle", "name": "Scorpio V-61", "rarity": 1, "stats": {"mag": 20, "interval": .071, "automatic": true, "round": ".32 ACP", "damage": 24.0, "velocity": 300.0, "drag": 300.0, "knock": 44.0, "sever": .22, "pierce": false, "bore": 1.0, "punch": Vector3(.9, .8, 1.8), "climb": Vector2(.012, .008), "spread": [.006, .004, .05, .17], "kick_aim": .6, "pitch": 1.2, "volume": 2.2, "ads_fov": -8.0, "ads_pace": .75, "hip_at": Vector3(.05, -.06, -.32)}},
+	"raptor_mpx": {"class": "rifle", "name": "Raptor MPX", "rarity": 2, "stats": {"mag": 30, "interval": .071, "automatic": true, "round": "9 mm", "damage": 34.0, "velocity": 410.0, "drag": 380.0, "knock": 66.0, "sever": .36, "pierce": false, "bore": 1.0, "punch": Vector3(1.2, .8, 2.3), "climb": Vector2(.007, .0055), "spread": [.004, .0024, .032, .16], "pitch": 1.08, "volume": 2.8, "ads_fov": -11.0, "ads_pace": .68, "hip_at": Vector3(.05, -.07, -.2)}},
+	"eisen_mp40": {"class": "rifle", "name": "Eisen MP-40", "rarity": 1, "stats": {"mag": 32, "interval": .12, "automatic": true, "round": "9 mm", "damage": 36.0, "velocity": 380.0, "drag": 380.0, "knock": 70.0, "sever": .4, "pierce": false, "bore": 1.0, "punch": Vector3(1.3, .9, 2.4), "climb": Vector2(.006, .005), "spread": [.0045, .0026, .034, .15], "pitch": 1.0, "volume": 2.9, "ads_fov": -10.0, "hip_at": Vector3(.05, -.07, -.17)}},
+	"jackal_e3": {"class": "rifle", "name": "Jackal E-3", "rarity": 1, "stats": {"mag": 30, "interval": .052, "automatic": true, "round": "9 mm", "damage": 31.0, "velocity": 370.0, "drag": 380.0, "knock": 60.0, "sever": .33, "pierce": false, "bore": 1.0, "punch": Vector3(1.2, 1.0, 2.3), "climb": Vector2(.01, .007), "spread": [.005, .003, .04, .16], "pitch": 1.1, "volume": 2.8, "ads_fov": -11.0, "ads_pace": .7, "hip_at": Vector3(.05, -.07, -.22)}},
+	# shotguns
+	"bruin_sg12": {"class": "shotgun", "name": "Bruin SG-12", "rarity": 2, "stats": {"mag": 10, "interval": .3, "cycle": "self", "round": "12 gauge 00 buck", "pellets": 8, "pattern": .011, "damage": 18.0, "knock": 76.0, "sever": 1.15, "punch": Vector3(5.6, 2.3, 5.6), "kick": 1.3, "pitch": .6, "volume": 6.5}},
+	"cyclone_aa12": {"class": "shotgun", "name": "Cyclone AA-12", "rarity": 3, "stats": {"mag": 20, "interval": .2, "automatic": true, "cycle": "self", "round": "12 gauge 00 buck", "pellets": 8, "pattern": .014, "damage": 16.0, "knock": 70.0, "sever": 1.0, "punch": Vector3(4.0, 1.8, 4.6), "kick": .9, "climb": Vector2(.014, .03), "pitch": .64, "volume": 6.5}},
+	"ranger_87": {"class": "shotgun", "name": "Ranger 87", "rarity": 2, "stats": {"mag": 5, "interval": .85, "round": "12 gauge 00 buck", "pellets": 10, "pattern": .013, "damage": 20.0, "knock": 92.0, "sever": 1.4, "punch": Vector3(7.0, 2.6, 6.6), "kick": 1.6, "climb": Vector2(.02, .055), "pitch": .55, "volume": 7.0}},
+	# bolt-action sniper rifles
+	"glacier_awm": {"class": "sniper", "name": "Glacier AWM", "rarity": 3, "stats": {"mag": 5, "interval": 1.2, "round": ".338 Lapua Magnum", "damage": 185.0, "velocity": 900.0, "drag": 1600.0, "knock": 330.0, "sever": 1.9, "passes": 4, "punch": Vector3(8.0, 2.4, 4.8), "kick": 2.0, "pitch": .5, "volume": 8.0, "scope_min": 4.0, "scope_max": 12.0, "reticle": 2}},
+	"sentinel_m24": {"class": "sniper", "name": "Sentinel M24", "rarity": 2, "stats": {"mag": 5, "interval": .95, "round": "7.62x51", "damage": 148.0, "velocity": 790.0, "drag": 1300.0, "knock": 270.0, "sever": 1.55, "passes": 3, "punch": Vector3(7.0, 2.1, 4.4), "kick": 1.7, "pitch": .58, "volume": 7.0, "scope_min": 3.0, "scope_max": 10.0, "reticle": 0}},
+	"jaeger_k98": {"class": "sniper", "name": "Jaeger K98", "rarity": 2, "stats": {"mag": 5, "interval": 1.15, "round": "7.92x57 Mauser", "damage": 155.0, "velocity": 760.0, "drag": 1300.0, "knock": 285.0, "sever": 1.6, "passes": 3, "punch": Vector3(7.4, 2.2, 4.6), "kick": 1.8, "pitch": .56, "volume": 7.2, "scope_min": 4.0, "scope_max": 4.0, "reticle": 1}},
+	# semi-automatic sniper rifles
+	"marshal_m110": {"class": "sniper", "name": "Marshal M110", "rarity": 2, "stats": {"mag": 20, "interval": .28, "cycle": "self", "round": "7.62x51", "damage": 105.0, "velocity": 790.0, "drag": 1200.0, "knock": 215.0, "sever": 1.3, "passes": 2, "punch": Vector3(5.0, 1.7, 3.8), "kick": 1.1, "pitch": .62, "volume": 6.0, "scope_min": 3.5, "scope_max": 10.0, "reticle": 0}},
+	"whisper_vss": {"class": "sniper", "name": "Whisper VSS", "rarity": 3, "stats": {"mag": 10, "interval": .2, "cycle": "self", "round": "9x39", "damage": 78.0, "velocity": 290.0, "drag": 330.0, "knock": 150.0, "sever": 1.0, "passes": 2, "punch": Vector3(3.0, 1.2, 3.0), "kick": .7, "pitch": 1.3, "volume": 1.6, "flash": .6, "scope_min": 4.0, "scope_max": 4.0, "reticle": 1}},
+	"vigil_g28": {"class": "sniper", "name": "Vigil G28", "rarity": 3, "stats": {"mag": 10, "interval": .3, "cycle": "self", "round": "7.62x51", "damage": 118.0, "velocity": 800.0, "drag": 1250.0, "knock": 240.0, "sever": 1.4, "passes": 2, "punch": Vector3(5.6, 1.9, 4.2), "kick": 1.25, "pitch": .6, "volume": 6.4, "scope_min": 3.0, "scope_max": 14.0, "reticle": 2}},
 }
 
 ## Which weapon ids belong to a mechanism class.
@@ -166,6 +201,47 @@ static func model_path(id: String) -> String:
 	if key == "" or str((WEAPONS[key] as Dictionary).get("file", key)) == "":
 		return ""
 	return DIR + key + ".glb"
+
+## 0.75.1: a weapon's own model, read once and kept for the run. A model is 3-11 MB with up to fourteen textures:
+## read in the middle of play (a weapon laid on the ground, one picked up) it stopped that frame for 100-470 ms on
+## every peer, at the first sight of each kind. A PC reads them all at boot (tools/boot_manifest.py EXTRA_DIRS), a
+## phone with the memory for them in its menus (scripts/phone_warm.gd); this keeps what was read. A phone with less
+## than 3.5 GB keeps the last SMALL_KEEP it saw.
+const SMALL_KEEP := 6
+static var _scenes := {}
+static var _order: Array[String] = []
+static var _keep := -1
+
+static func scene(id: String) -> PackedScene:
+	var path := model_path(id)
+	if path == "":
+		return null
+	if _scenes.has(path):
+		_order.erase(path)
+		_order.append(path)
+		return _scenes[path]
+	if not ResourceLoader.exists(path):
+		return null
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return null
+	_scenes[path] = packed
+	_order.append(path)
+	if _keep < 0:
+		var physical := int(OS.get_memory_info().get("physical", 0))
+		_keep = SMALL_KEEP if OS.has_feature("android") and physical > 0 and physical < 3500 * 1024 * 1024 else 1 << 20
+	while _order.size() > _keep:
+		_scenes.erase(_order.pop_front())
+	return packed
+
+## Every weapon's own model path (the stock ones have none): what the menus and the tests read ahead.
+static func model_paths() -> PackedStringArray:
+	var out := PackedStringArray()
+	for id: String in WEAPONS:
+		var path := model_path(id)
+		if path != "" and ResourceLoader.exists(path):
+			out.append(path)
+	return out
 
 static func stats(id: String) -> Dictionary:
 	var key := resolve(id)

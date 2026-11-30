@@ -126,11 +126,15 @@ func walk() -> void:
 		check(standing_near(ospot), "%s: the host stands cleanly on destination (%s)" % [o_place, here()])
 	cmd("complete")
 	await frames(10)
-	# 0.68: across the bridge the hospital (stage 18), then the flare wins the run.
+	# 0.68: across the bridge the hospital (stage 18); 0.73: through Doctor Louie's door the Rip Room (stage 19), and
+	# the door at its fifth floor's top ends the run for now.
 	check(m.stage == m.HOSPITAL and m.hospital != null, "complete past the bridge goes on into the hospital (stage %d)" % m.stage)
 	cmd("complete")
 	await frames(20)
-	check(m.stage == m.WON, "complete in the hospital: the flare, the run won (stage %d)" % m.stage)
+	check(m.stage == m.RIPROOM and m.riproom != null, "complete in the hospital: through Doctor Louie's door into the Rip Room (stage %d)" % m.stage)
+	cmd("complete")
+	await frames(20)
+	check(m.stage == m.WON, "complete in the Rip Room: the door at the top, the run won (stage %d)" % m.stage)
 
 func direct() -> void:
 	var o: Vector3 = m.Street.ORIGIN
@@ -266,7 +270,9 @@ func check_place(place: String) -> void:
 				elif z.asleep: ahead += 1
 			check(behind == 0 and ahead >= (1 if place == "brickalley" else 3), "%s: the backstreets' own waiting ahead, none behind (%d ahead, %d behind)" % [place, ahead, behind])
 			check(m.wave_left > 0, "%s: the backstreets' trickle stands (%d)" % [place, m.wave_left])
-	if want >= 13 and want < m.HOSPITAL:
+	# (0.84: Ma'am Teves and her students stay at PILCST: none of them from Outer Street on.)
+	if want >= 16: check(m.escape == null or m.escape.people.is_empty(), "%s: Ma'am Teves and her students gone" % place)
+	if want >= 13 and want < 16:
 		for p in m.escape.people:
 			check(p.position.distance_to(host) < 9.0 and absf(p.position.y - host.y) < 1.6, "%s: %s with the squad, same floor" % [place, p.name])
 	# A while later: still standing there, the chapter caught up, what is behind put away, nothing rushing in.
@@ -276,10 +282,25 @@ func check_place(place: String) -> void:
 		if session._chapter_screen == null or not session._chapter_screen.visible: break
 		await frames(1)
 	check(standing_near(spot, 3.0) and game.player.global_position.y > minf(o.y - 6.0, spot.y - 2.0), "%s: still there, on the ground (%s)" % [place, here()])
-	if want >= m.HOSPITAL:
+	if want == m.RIPROOM:
+		# 0.73: the board at Doctor Louie's door loaded the Rip Room; the hospital put away; the floors the place's
+		# flags say are behind shut off behind their shutters and put away.
+		check(session.chapters_loaded.has("riproom") and m.riproom != null, "%s: the Rip Room loaded as at Doctor Louie's board" % place)
+		check(m._hosp_left and (m.hospital == null or not m.hospital.visible), "%s: the hospital put away" % place)
+		var rr = m.riproom
+		var upto: Array = how.get("rip", [])
+		var shut := {"rip_f2": [rr.R_F1, rr.R_S1], "rip_f3": [rr.R_F2, rr.R_S2], "rip_f4": [rr.R_F3, rr.R_S3], "rip_f5": [rr.R_F4, rr.R_S4]}
+		for k: String in shut:
+			var gone_now: bool = (shut[k] as Array).all(func(r: int) -> bool: return r in rr.gone)
+			check(gone_now == (k in upto), "%s: %s %s" % [place, k, "behind its shutter, put away" if k in upto else "still ahead, nothing put away"])
+		if "rip_key" in upto: check(not rr.key_node.visible, "%s: the key taken" % place)
+		if "rip_door" in upto: check(absf(rr.right_leaf.rotation.y) > 1.0, "%s: the right door open" % place)
+		if upto.is_empty(): check(m.enemies.is_empty(), "%s: no infected in the first room (%d)" % [place, m.enemies.size()])
+	elif want >= m.HOSPITAL:
 		# 0.68: the bridge's board loaded the hospital; Outer Street put away; what the place's flags say is behind.
 		check(session.chapters_loaded.has("hospital") and m.hospital != null, "%s: the hospital loaded as at the bridge's board" % place)
 		check(bool(f.get("outer_left_here", false)), "%s: Outer Street put away" % place)
+		check(bool(f.get("bridge_gate", false)), "%s: the far bank's gate shut behind" % place)
 		var hp = m.hospital
 		var upto: Array = how.get("hosp", [])
 		if "hosp_inside" in upto: check(hp.R_OUT in hp.gone and not hp.shutter_shape.disabled, "%s: the shutters down, the street put away" % place)
@@ -287,6 +308,13 @@ func check_place(place: String) -> void:
 		if "hosp_upstairs" in upto: check(hp.R_F1 in hp.gone and hp._fire_door != null, "%s: the fire door shut, the ground floor put away" % place)
 		if "hosp_third" in upto: check(hp.R_F2 in hp.gone and hp.R_LOBBY in hp.gone, "%s: the second floor and the lobby put away" % place)
 		if "hosp_records" in upto and not ("hosp_third" in upto): check(hp._doc_local().distance_to(Vector3(-8.6, hp.F2, 28.0)) < 3.0, "%s: Doctor Berido in the records room" % place)
+		# 0.69: the dread layer's beats behind the spot laid down as played (hospital_dread.gd `dread_settle`), none ahead.
+		if "hosp_inside" in upto: check(bool(m.flags.get("hd_fall", false)) and not hp._pane.visible, "%s: the balcony's beat behind (its pane broken)" % place)
+		if "hosp_upstairs" in upto: check(bool(m.flags.get("hd_er", false)) and bool(m.flags.get("hd_gurney", false)) and bool(m.flags.get("hd_morgue", false)), "%s: the ground floor's beats behind" % place)
+		else: check(not bool(m.flags.get("hd_gurney", false)) and not bool(m.flags.get("hd_morgue", false)), "%s: the ground floor's beats still ahead" % place)
+		if "hosp_records" in upto: check(bool(m.flags.get("hd_vent", false)), "%s: the duct's beat behind" % place)
+		elif not ("hosp_ladder" in upto): check(not bool(m.flags.get("hd_vent", false)), "%s: the duct's beat still ahead" % place)
+		if "hosp_third" in upto: check(hp._hatch.position.distance_to(hp.h(hp.HATCH_SHUT_X, hp.F3 - .045, hp.WELL_Z)) < .1, "%s: the hatch over the hidden stair shut" % place)
 		if "lab_open" in upto: check(hp._door_t > .5, "%s: the laboratory's door open" % place)
 		if place == "lucky": check(hp.lucky != null, "lucky: Doctor Lucky out of his pod")
 	elif want >= 16:
@@ -310,6 +338,16 @@ func check_place(place: String) -> void:
 			check(behind == 0, "%s: no infected left behind the kiosk (%d)" % [place, behind])
 		elif upto.size() > 0:
 			check(not bool(f.get("outer_kiosk_shut", false)) and os.gone.is_empty(), "%s: the kiosk still open, nothing put away yet" % place)
+		# 0.70: on the bridge the far bank's checkpoint gate stands open; nothing of the chapter is hidden by an earlier
+		# chapter's unload (the bridge's far half was, past z 864); the teleports out there are open.
+		if want == 17:
+			check(not bool(f.get("bridge_gate", false)) and not bool(f.get("bridge_out", false)) and absf(os.bank_gate.position.x - (os.GATE_X0 + os.GATE_STOW)) < .05, "%s: the far bank's gate open" % place)
+			var hid := 0
+			for ri: int in [os.R_BRIDGE, os.R_BANK]:
+				for g in os.roots[ri].find_children("*", "GeometryInstance3D", true, false):
+					if not (g as GeometryInstance3D).visible: hid += 1
+			check(hid == 0 and os.has_meta("never_prune"), "%s: the bridge's far half drawn (%d hidden)" % [place, hid])
+			check(m.place_closed("outerbridgefar") == "", "%s: the bridge's far end not closed (%s)" % [place, m.place_closed("outerbridgefar")])
 	elif want >= 8:
 		check(session.chapters_loaded.has("backstreets") or place == "pilcstout", "%s: the mart's chapter loaded as at its board" % place)
 		check(session._chapter_screen == null or not session._chapter_screen.visible or place == "pilcstout", "%s: the chapter screen gone" % place)
@@ -360,22 +398,24 @@ func check_go() -> void:
 	cmd("jump school")
 	await frames(240)
 	check(m.cleaned and m.place_closed("bridge") != "" and m.place_closed("martfront") != "" and m.place_closed("lobby") == "", "at the school: the canal and Store Road put away, the college not")
-	check(cmd("go bridge").contains("put away"), "go bridge refused (%s)" % m.place_closed("bridge"))
+	# (0.71: `go bridge` would build the world again at this mission point: tests/coop_rewind.gd checks that.)
+	check(m.place_closed("bridge") == "put away behind the run", "the canal bridge put away (%s)" % m.place_closed("bridge"))
 	# The Missions tab: a button for every jump and every place, greyed where they cannot be used.
 	var menu = game.get_node("DebugMenu")
 	menu.show_menu()
 	await process_frame
 	check(menu._jump_buttons.size() == m.JUMPS.size(), "a jump button for every mission (%d of %d)" % [menu._jump_buttons.size(), m.JUMPS.size()])
 	check(menu._go_buttons.size() == m.places().size(), "a teleport button for every place (%d of %d)" % [menu._go_buttons.size(), m.places().size()])
-	check(menu._jump_buttons["mart"].disabled and not menu._jump_buttons["school"].disabled and not menu._jump_buttons["heavyarm"].disabled, "behind the run greyed, the rest not")
-	check(menu._go_buttons["bridge"].disabled and not menu._go_buttons["yard"].disabled, "put away places greyed")
+	# (0.71: back jumps are allowed: marked as rebuilding the world, not greyed.)
+	check(not menu._jump_buttons["mart"].disabled and str(menu._jump_buttons["mart"].get_meta("way")) == "rebuild" and str(menu._jump_buttons["school"].get_meta("way")) == "forward" and str(menu._jump_buttons["heavyarm"].get_meta("way")) == "forward", "behind the run marked as a rebuild, the rest forward")
+	check(not menu._go_buttons["bridge"].disabled and menu._go_buttons["bridge"].tooltip_text.contains("put away") and not menu._go_buttons["yard"].disabled, "put away places marked (a map jump there rebuilds)")
 	check(menu._mission_now.text.begins_with("Now: stage 9"), "where the run stands (%s)" % menu._mission_now.text)
 	(menu._go_buttons["yard"] as Button).pressed.emit()
 	await frames(20)
 	check(standing_near(o + Vector3(28.6, 0, 504.4)) and m.stage == 9, "the Yard button: there, the run still at 9 (%s)" % here())
 	(menu._jump_buttons["lobby"] as Button).pressed.emit()
 	await frames(20)
-	check(m.stage == 10 and menu._jump_buttons["school"].disabled, "the Lobby jump button: stage 10, the school gate greyed now")
+	check(m.stage == 10 and str(menu._jump_buttons["school"].get_meta("way")) == "rebuild", "the Lobby jump button: stage 10, the school gate behind now")
 	menu.close()
 	# Complete from inside: on to 501 with the floors behind settled (no rush at Ma'am Teves's door).
 	check(cmd("complete").contains("-> 11"), "complete in the school: 501 opens")

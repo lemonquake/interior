@@ -37,10 +37,7 @@ const TERRACE_Y := 5.0
 const OVP_Y := 5.6
 const CUTTERS := Vector3(1.1, 6.07, 684.4)
 const BACK_ROOM := [-5.6, -2.4, 680.6, 689.4]
-## The bridge: everyone alive on its deck past GOAL_Z ends the chapter.
-const GOAL_Z := 1062.0
-const GOAL_X0 := 88.6
-const GOAL_X1 := 99.4
+## (0.70: the chapter ends through the far bank's checkpoint gate, outer_bank.gd `past_gate`, not on the deck.)
 
 const ROAD := "asphalt_02|#7a7872"
 const WALK := "concrete_pavement|#a39f95"
@@ -117,7 +114,8 @@ func heap(r: int, lo: Vector3, hi: Vector3, chunks := 30, id := HEAP) -> void:
 			3: at.z = hi.z + .1
 			_: at.y = hi.y + .1
 		bx(r, at, Vector3(rng.randf_range(.4, 1.6), rng.randf_range(.3, 1.0), rng.randf_range(.4, 1.4)), [CONC, HEAP, ROUGH, "concrete_block_wall|#8a867a"][rng.randi() % 4], false, Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-.6, .6)))
-	rubble(r, Vector3(c.x, lo.y, c.z), Vector3(sz.x * .6 + 1.0, .5, sz.z * .6 + 1.0), int(chunks * .7))
+	# (0.76: within 0.6 m of its sides: spread wider, chunks lay off the ground's edge over the river and nothing.)
+	rubble(r, Vector3(c.x, lo.y, c.z), Vector3(sz.x * .5 + .6, .5, sz.z * .5 + .6), int(chunks * .7))
 
 ## A shophouse (or house) facing `out` from the facade's middle at the ground `c`: `w` wide, `depth` deep, `floors`
 ## storeys; look 0 shutter down, 1 shutter with a gap under it, 2 a shop behind a scissor gate, 3 a house front.
@@ -167,7 +165,8 @@ func shophouse(r: int, c: Vector3, out: Vector3, w: float, depth: float, floors:
 			bx(r, fp(c, out, w * .15, 1.5, .04), Vector3(1.6, 1.2, .06), "#202428", false, B)
 			for i in 6: bar(r, fp(c, out, w * .15 - .7 + i * .28, .9, .1), fp(c, out, w * .15 - .7 + i * .28, 2.1, .1), .02, "#2a2a2a")
 	if look != 3:
-		var board := fp(c, out, 0, 3.75, .16)
+		# (0.76: a centimetre further out: tilted, a board crossed the upper floor's sills in their plane and flickered.)
+		var board := fp(c, out, 0, 3.75, .17)
 		var tilt := Basis.IDENTITY if rng.randf() < .8 else Basis(Vector3.FORWARD, rng.randf_range(-.18, .18))
 		var col: String = BOARD_COLS[rng.randi() % BOARD_COLS.size()]
 		bx(r, board, Vector3(ow, .8, .08), col, false, B * tilt)
@@ -186,7 +185,8 @@ func shophouse(r: int, c: Vector3, out: Vector3, w: float, depth: float, floors:
 			for i in int((w - .8) / .5) + 1: bar(r, fp(c, out, -(w - .8) * .5 + i * .5, y0 + .1, 1.08), fp(c, out, -(w - .8) * .5 + i * .5, y0 + 1.1, 1.08), .025, "#2e2e2c")
 			bar(r, fp(c, out, -(w - .8) * .5, y0 + 1.1, 1.08), fp(c, out, (w - .8) * .5, y0 + 1.1, 1.08), .04, "#2e2e2c")
 			if rng.randf() < .6:
-				for i in rng.randi_range(2, 5): bx(r, fp(c, out, rng.randf_range(-w * .35, w * .35), y0 + 1.3, .9), Vector3(.45, .65, .01), BOARD_COLS[rng.randi() % BOARD_COLS.size()], false, B)
+				# (0.76: the washing hung over the rail, each piece a hair off the last: it hung in the air behind it.)
+				for i in rng.randi_range(2, 5): bx(r, fp(c, out, rng.randf_range(-w * .35, w * .35), y0 + .83, 1.04 - .003 * i), Vector3(.45, .65, .01), BOARD_COLS[rng.randi() % BOARD_COLS.size()], false, B)
 		for i in n:
 			var a := -w * .5 + (i + .5) * w / n
 			var yc := y0 + 1.65
@@ -555,7 +555,7 @@ func avenue() -> void:
 
 func pier(r: int, pz: float, foot := 0.0) -> void:
 	cyl(r, Vector3(46, (foot + 7.4) * .5, pz), .95, 7.4 - foot, CONC, Basis.IDENTITY, 18)
-	if foot >= 0.0: solid(r, Vector3(46, 3.7, pz), Vector3(1.8, 7.4, 1.8))
+	if foot >= 0.0: solid_cyl(r, Vector3(46, 3.7, pz), .95, 7.4)
 	bx(r, Vector3(46, 7.9, pz), Vector3(13, 1.0, 2.4), CONC)
 	bx(r, Vector3(46, 7.15, pz), Vector3(5.0, .5, 2.0), CONC)
 	for i in 9:
@@ -743,6 +743,11 @@ func yellow_stair() -> void:
 	for sz in [665.05, 668.95]:
 		side_wall(r, Vector3(27.6, a.y, sz), Vector3(22.0, y_at.call(22.0), sz), .9, .3, CONC, 6)
 	# The rails: yellow, either side and down the middle; posts every metre and a half.
+	# (0.71: the middle rail stops a body: the way up is either side of it; the steering keeps to the south lane.)
+	var ra := a + Vector3(.3, 0, 0)
+	var rb := b + Vector3(-.2, 0, 0)
+	var rail_b := Basis.looking_at((rb - ra).normalized(), Vector3.UP)
+	solid(r, (ra + rb) * .5 + rail_b.y * .5, Vector3(.1, 1.0, ra.distance_to(rb)), rail_b)
 	for rz in [665.35, 667.0, 668.65]:
 		pipe(r, a + Vector3(.3, .95, rz - 667.0), b + Vector3(-.2, .95, rz - 667.0), .03, YELLOW, 8)
 		var x := 27.3
@@ -1165,7 +1170,7 @@ func power_room() -> void:
 	span(r, Vector3(48.3, y, 692.0), Vector3(56.3, -2.0, 692.3), ROUGH, true)
 	span(r, Vector3(56.0, y, 683.0), Vector3(56.3, -2.0, 692.0), ROUGH, true)
 	span(r, Vector3(48.3, -2.0, 682.7), Vector3(56.3, -1.8, 692.3), ROUGH, true)
-	bx(r, Vector3(48.9, y + 1.05, 685.9), Vector3(.05, 2.1, 1.15), "#5a6a6a", false, Basis(Vector3.UP, 1.2))
+	bx(r, Vector3(48.9, y + 1.05, 685.9), Vector3(.05, 2.1, 1.15), "#5a6a6a", true, Basis(Vector3.UP, 1.2))
 	# The breakers on the east wall: four cabinets, the main switch with its lever, indicators.
 	for i in 4:
 		var cz := 684.9 + i * .95
@@ -1365,16 +1370,24 @@ func riverside() -> void:
 		dx += 7.0
 	# The river wall: a balustrade, planters along it.
 	span(r, Vector3(-14, 0, 806.5), Vector3(88, .5, 806.95), "concrete_wall_008|#cfcbbe", true)
-	span(r, Vector3(-14, .95, 806.45), Vector3(88, 1.1, 807.0), "concrete_wall_008|#cfcbbe")
-	solid(r, Vector3(37.0, .9, 806.72), Vector3(102.0, 1.6, .5))
+	span(r, Vector3(-9.45, .95, 806.45), Vector3(88, 1.1, 807.0), "concrete_wall_008|#cfcbbe")
+	# (0.76: named a guard: no hands catch its top. A body climbed onto it and stepped off into the river, nothing
+	# under it, out of the world.)
+	# (And to 2 m, the rail drawn to there: off a planter, now solid, a jump landed on its old top at 1.7.)
+	var wall_guard := solid(r, Vector3(37.0, 1.05, 806.72), Vector3(102.0, 1.9, .5))
+	wall_guard.name = "River wall guard"
+	# 0.71: what stops a body over the balustrade (to 1.7) is drawn: a steel rail along its top.
+	railing(r, Vector3(-14, 1.1, 806.72), Vector3(88, 1.1, 806.72), .9, "#4e524e", false, 2.0)
 	var bxp := -13.8
 	while bxp < 88.0:
 		bx(r, Vector3(bxp, .72, 806.72), Vector3(.12, .45, .12), "concrete_wall_008|#d8d4c8")
 		bxp += .4
 	for k in 8:
 		var px := -8.0 + k * 12.5
-		bx(r, Vector3(px, .4, 805.9), Vector3(1.6, .5, .6), "concrete_wall_008|#b8b2a2")
-		for f in 10: bx(r, Vector3(px + rng.randf_range(-.7, .7), .7 + rng.randf_range(0, .2), 805.9 + rng.randf_range(-.2, .2)), Vector3(.12, .1, .12), ["#e0609a", "#d84a7a", "#3a6a2a"][f % 3])
+		# (0.76: solid: walked through.)
+		bx(r, Vector3(px, .4, 805.9), Vector3(1.6, .5, .6), "concrete_wall_008|#b8b2a2", true)
+		# (0.76: in the soil, not over it: they hung up to 25 cm over the planter.)
+		for f in 10: bx(r, Vector3(px + rng.randf_range(-.7, .7), .66 + rng.randf_range(0, .2) * .3, 805.9 + rng.randf_range(-.2, .2)), Vector3(.12, .1, .12), ["#e0609a", "#d84a7a", "#3a6a2a"][f % 3])
 	# The hillside's foot along the south side, houses stacked up it, a few windows still lit.
 	span(r, Vector3(-14, 0, 785.6), Vector3(4.0, 3.4, 786.0), STONE, true)
 	span(r, Vector3(-14, 0, 770.0), Vector3(4.0, 3.4, 785.6), STONE, true)
@@ -1395,7 +1408,8 @@ func riverside() -> void:
 	solid(r, Vector3(66.5, 1.22, 791.0), Vector3(2.45, 2.44, 6.8), Basis(Vector3.UP, deg_to_rad(96.0)))
 	place(r, "street/jeepney", Vector3(20.5, 0, 797.8), 84.0)
 	solid(r, Vector3(20.5, 1.22, 797.8), Vector3(2.45, 2.44, 6.8), Basis(Vector3.UP, deg_to_rad(84.0)))
-	place(r, "street/tricycle_a", Vector3(79.0, .15, 804.6), 15.0)
+	# (0.76: out on the road: by the wall its roof was a step onto the wall's top.)
+	place(r, "street/tricycle_a", Vector3(79.0, 0, 797.4), 15.0)
 	# West, the road is shut by a building come down across it: they come round it.
 	heap(r, Vector3(-16.0, 0, 785.5), Vector3(-9.5, 4.2, 807.0), 30)
 	bx(r, Vector3(-11.0, 4.8, 796.0), Vector3(.4, 6.0, 12.0), WALL_IDS[5], false, Basis(Vector3.BACK, .4))

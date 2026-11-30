@@ -122,6 +122,10 @@ var playing := false:
 			touch_move = Vector2.ZERO
 			touch_sprinting = false
 			_jump_buffer = 0.0
+			_roll_buffer = 0.0
+			# (A menu over a roll: the view comes upright at once rather than stopping upside down.)
+			if rolling and is_inside_tree():
+				_end_roll()
 var crouching := false
 var downed := false
 var sneaking := false
@@ -137,6 +141,8 @@ var noclip := false:
 	set(value):
 		noclip = value
 		velocity = Vector3.ZERO
+		if value and is_inside_tree():
+			_cancel_moves()
 		if _collision != null:
 			_collision.disabled = value or _teleport_frames > 0
 var sensitivity := 0.0022
@@ -162,6 +168,8 @@ var aim_follow := 4.6
 ## Degrees added to the lens' field of view (the sights coming up narrow it), and a walking-pace multiplier.
 var fov_offset := 0.0
 var pace_scale := 1.0
+## 0.78: the gear worn (the inventory's move speed): faster or slower on foot.
+var gear_speed := 1.0
 ## 0.29 (the sniper's scope, scripts/gun.gd): how fast the field of view follows, how much of the mouse reaches the
 ## view (a scope slows it by its power), how much of the hand-held tremor is left, and the breath: a turn of the
 ## lens (yaw, pitch, radians) that the round follows.
@@ -242,6 +250,54 @@ var _thrown := Vector3.ZERO
 var _mantle := {}
 var _mantle_eye := 0.0
 var _mantle_tilt := Vector3.ZERO
+## 0.79 (owner, 2026-11-29): "Double-clicking C will make the player Roll forward by default and if he is walking
+## backwards then he will roll backwards ... If the player jumping he can EDGE GRAB and finally he can vault if he grabs
+## an edge of an object or obstacle or wall."
+## The roll: two presses of Crouch within ROLL_TAP. Forward along the view; backward when Back is held at the second
+## press. The body goes down into a ball (the crouch capsule), tumbles over once along the way and comes up standing
+## (crouched where it cannot stand, or while Crouch is still held). Asked for in the air it is done on touching down,
+## and a roll takes the hard part out of the landing. Not while carrying, pulling a door, binding a wound, on a ladder,
+## climbing, hanging or down. 0.80: the view never turns over or leans, it only dips (the owner found it dizzying).
+const ROLL_TAP := .3
+const ROLL_TIME := .64
+const ROLL_BACK_TIME := .74
+const ROLL_SPEED := 5.0
+const ROLL_BACK_SPEED := 3.7
+const ROLL_COOLDOWN := .28
+const ROLL_BUFFER := .32
+## The ball: its middle this high off the floor, the eye this far out from it.
+const ROLL_HUB := .46
+const ROLL_RADIUS := .3
+signal rolled(backward: bool)
+var rolling := false
+var _roll := {}
+var _roll_pitch := 0.0
+var _roll_tilt := 0.0
+var _roll_wait := 0.0
+var _roll_buffer := 0.0
+var _roll_buffer_back := false
+var _crouch_tap_at := -10.0
+## The hang (edge grab): in the air, pushing toward something solid (or Jump pressed again), the hands take hold of
+## its top edge while it is between HANG_LOW and HANG_REACH over the feet and no more than HANG_RISE over the ground
+## the jump left. Only where the body can go on from there: up onto a top to stand on, or over it (a wall, an
+## obstacle) down to ground on the far side, by the climb's own rules (the world's unseen walls, its rails and its
+## perches out of bounds are never held: scripts/surfaces.gd). Hanging: Forward or Jump climbs up or vaults over,
+## Left / Right move the hands along the edge, Back or Crouch let go.
+const HANG_LOW := 1.27
+const HANG_REACH := 2.07
+const HANG_RISE := 2.65
+const HANG_DROP := 1.72         # the feet under the edge while hanging (the eye just below it)
+const HANG_GAP := .3            # the body's middle off the face
+const SHIMMY_SPEED := .85
+const HANG_REGRAB := .45
+const HANG_OVER_DROP := 3.2     # the most a vault from a hang falls on the far side, from the top
+signal hung(height: float)
+var hanging := false
+var _hang := {}
+var _hang_wait := 0.0
+var _hang_letgo := false
+## The last floor stood on (a hang is never more than HANG_RISE above it).
+var _ground_y := 0.0
 var _limp_pitch := 0.0
 var _crouch_shape: CapsuleShape3D
 var _spawn_position := Vector3(0, 0.15, 2.0)
@@ -312,10 +368,14 @@ func _sync_camera(origin: Vector3) -> void:
 	if origin.is_equal_approx(global_position):
 		camera.position = Vector3(sway, eye, 0.0)
 	else:
-		camera.global_position = origin + global_basis.x * sway + Vector3.UP * eye
+		# (0.79: set as a local position. Setting the global one rebuilt the lens' angles from its basis, which folds a
+		# pitch past straight down (a roll's tumble) into a different set of angles than the ones written.)
+		camera.position = global_transform.affine_inverse() * (origin + global_basis.x * sway + Vector3.UP * eye)
 
 func _process(delta: float) -> void:
 	if playing:
+		if rolling and not _roll.is_empty():
+			_roll_pose(lerpf(float(_roll.get("t0", _roll.t)), float(_roll.t), Engine.get_physics_interpolation_fraction()))
 		_sync_camera(get_global_transform_interpolated().origin)
 		if recoil != 0.0:
 			recoil = move_toward(recoil, 0.0, deg_to_rad(6.4) * delta)
@@ -344,7 +404,8 @@ func _follow_aim(delta: float) -> void:
 ## All of it scales with `camera_motion` (Options: Head bob), and none of it moves where the body is.
 func _body_camera(delta: float) -> void:
 	# Something aimed the lens directly since the last frame (a test, a staged shot): keep where it points.
-	if _lens_set.is_finite() and not camera.rotation.is_equal_approx(_lens_set):
+	# (Not in a roll's tumble, whose angles are this script's own.)
+	if _lens_set.is_finite() and not rolling and not camera.rotation.is_equal_approx(_lens_set):
 		if absf(camera.rotation.x - _lens_set.x) > 1e-5:
 			_look_pitch = clampf(camera.rotation.x - recoil, -1.42, 1.42)
 		if absf(camera.rotation.y - _lens_set.y) > 1e-4:
@@ -381,9 +442,9 @@ func _body_camera(delta: float) -> void:
 		var k := _shake * _shake * .011
 		tremor += Vector3(sin(t * 61.0) + .5 * sin(t * 97.0), sin(t * 53.0 + 1.3) + .5 * sin(t * 89.0), .6 * sin(t * 47.0 + .7)) * k / maxf(camera_motion, .35)
 	# (The lean round a corner, the fold over a ledge and the bad leg's dip are the body's, not the Head bob option's.)
-	camera.rotation = Vector3(_look_pitch + recoil + _punch.x + tremor.x * camera_motion + lens_sway.y + _mantle_tilt.x + _limp_pitch * maxf(camera_motion, .5),
+	camera.rotation = Vector3(_look_pitch + recoil + _punch.x + tremor.x * camera_motion + lens_sway.y + _mantle_tilt.x + _limp_pitch * maxf(camera_motion, .5) + _roll_pitch,
 		_punch.y + tremor.y * camera_motion + lens_sway.x,
-		_punch.z + (_bob_roll + _lean + tremor.z) * camera_motion + _mantle_tilt.z - peek / PEEK_REACH * PEEK_ROLL)
+		_punch.z + (_bob_roll + _lean + tremor.z) * camera_motion + _mantle_tilt.z - peek / PEEK_REACH * PEEK_ROLL + _roll_tilt)
 	_lens_set = camera.rotation
 
 ## 0.60: being hit (InteriorHurtFeedback.hit): severity 0..1.
@@ -394,6 +455,9 @@ func shake(severity: float) -> void:
 ## 0.53: thrown by a blow (Heavy-arm): carried along `push` (m/s), off the ground if it has an upward part, the
 ## feet unsteady for a moment. It dies away on its own.
 func throw_back(push: Vector3) -> void:
+	# (0.79: a blow knocks the hands off an edge.)
+	if hanging:
+		_let_go()
 	_thrown = Vector3(push.x, 0.0, push.z)
 	if push.y > 0.0:
 		velocity.y = maxf(velocity.y, push.y)
@@ -481,6 +545,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		throw_object()
 	if event.is_action_pressed("jump"):
 		request_jump()
+	# 0.79: Crouch pressed twice quickly is a roll; while hanging it lets go.
+	if InputMap.has_action("crouch") and event.is_action_pressed("crouch"):
+		crouch_tapped()
 	if event.is_action_pressed("channel"):
 		change_channel(1)
 	if event is InputEventMouseButton and event.pressed and not is_instance_valid(held) and _interactor_with("change_channel") != null:
@@ -516,6 +583,56 @@ func request_jump() -> void:
 	if playing:
 		_jump_buffer = JUMP_BUFFER_TIME
 
+## 0.79: a press of Crouch (the key, or the phone's button). The second within ROLL_TAP of the first is a roll:
+## backward if Back is held then, else forward. Hanging, a press lets go (and is not the first of a roll).
+func crouch_tapped() -> void:
+	if not playing or cutscene:
+		return
+	if hanging:
+		_hang_letgo = true
+		_crouch_tap_at = -10.0
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _crouch_tap_at <= ROLL_TAP:
+		_crouch_tap_at = -10.0
+		request_roll(_held_back())
+	else:
+		_crouch_tap_at = now
+
+## A roll asked for: done at the next physics tick on the ground, or on touching down if that is soon.
+func request_roll(backward := false) -> void:
+	if not playing or cutscene or noclip:
+		return
+	_roll_buffer = ROLL_BUFFER
+	_roll_buffer_back = backward
+
+func _move_axis() -> Vector2:
+	var axis := Input.get_vector("left", "right", "forward", "back") + touch_move
+	return axis.limit_length(1.0) if axis.is_finite() else Vector2.ZERO
+
+## Walking backwards: Back held more than sideways.
+func _held_back() -> bool:
+	var axis := _move_axis()
+	return axis.y > .3 and axis.y >= absf(axis.x) * .6
+
+## Which way the body faces, for the others to see (scripts/coop/session.gd): along a roll it has begun, at the wall it
+## hangs from, else the view.
+func body_yaw() -> float:
+	if rolling and not _roll.is_empty():
+		var h: Vector3 = _roll.heading * (-1.0 if bool(_roll.back) else 1.0)
+		return atan2(-h.x, -h.z)
+	if hanging and not _hang.is_empty():
+		var n: Vector3 = _hang.normal
+		return atan2(n.x, n.z)
+	if mantling and _mantle.has("into"):
+		var f: Vector3 = _mantle.into
+		return atan2(-f.x, -f.z)
+	return rotation.y
+
+## The look's pitch (a roll's tumble left out).
+func view_pitch() -> float:
+	return camera.rotation.x - _roll_pitch if camera != null else _look_pitch
+
 func inspect_object() -> void:
 	var hit := ray_hit(REACH, 6)
 	if hit and hit.collider.is_in_group("mystery_console"):
@@ -535,6 +652,8 @@ func _physics_process(delta: float) -> void:
 		_fly(delta)
 		return
 	if cutscene:
+		if hanging or rolling:
+			_cancel_moves()
 		# Held where they stand while the film plays; gravity still applies.
 		velocity = Vector3(0.0, velocity.y - GRAVITY * delta if not is_on_floor() else 0.0, 0.0)
 		move_and_slide()
@@ -542,9 +661,25 @@ func _physics_process(delta: float) -> void:
 	if mantling:
 		_mantle_tick(delta)
 		return
+	_roll_wait = maxf(0.0, _roll_wait - delta)
+	_hang_wait = maxf(0.0, _hang_wait - delta)
+	if hanging:
+		_hang_tick(delta)
+		return
+	if rolling:
+		_roll_tick(delta)
+		return
 	var grounded := is_on_floor()
+	if grounded:
+		_ground_y = global_position.y
 	_coyote_left = COYOTE_TIME if grounded else maxf(0.0, _coyote_left - delta)
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
+	_roll_buffer = maxf(0.0, _roll_buffer - delta)
+	_hang_letgo = false
+	if _roll_buffer > 0.0 and grounded and _can_roll():
+		_start_roll(_roll_buffer_back)
+		_roll_tick(delta)
+		return
 	_update_stance()
 	var axis := Input.get_vector("left", "right", "forward", "back") + touch_move
 	if not axis.is_finite():
@@ -561,9 +696,9 @@ func _physics_process(delta: float) -> void:
 	_update_peek(delta, grounded)
 	# Out of breath the run slows to a jog; a bad leg takes a fifth off it, and more off the walk.
 	var run_speed := lerpf(RUN_SPEED, 3.5, winded) * (1.0 - .2 * limp)
-	var speed := (CROUCH_SPEED if crouching else (run_speed if sprinting else WALK_SPEED * (1.0 - .3 * limp))) * debug_speed * pace_scale
+	var speed := (CROUCH_SPEED if crouching else (run_speed if sprinting else WALK_SPEED * (1.0 - .3 * limp))) * debug_speed * pace_scale * gear_speed
 	if sneaking:
-		speed = (CROUCH_SPEED * .7 if crouching else SNEAK_SPEED) * debug_speed * pace_scale
+		speed = (CROUCH_SPEED * .7 if crouching else SNEAK_SPEED) * debug_speed * pace_scale * gear_speed
 	if downed:
 		speed = DOWNED_SPEED * debug_speed
 	speed *= 1.0 - .45 * absf(peek) / PEEK_REACH
@@ -594,6 +729,11 @@ func _physics_process(delta: float) -> void:
 			and _try_mantle(grounded):
 		_jump_buffer = 0.0
 		return
+	# 0.79: in the air, pushing at something (or Jump pressed again): the hands take hold of its edge.
+	if not grounded and not crouching and _hang_wait <= 0.0 and (axis.y < -.3 or _jump_buffer > 0.0) \
+			and not (_jump_buffer > 0.0 and _coyote_left > 0.0) and _try_hang():
+		_jump_buffer = 0.0
+		return
 	if _jump_buffer > 0.0 and _coyote_left > 0.0 and not crouching:
 		velocity.y = JUMP_SPEED * (1.0 - .32 * limp)
 		# The legs push off: the eye dips a little before it rises.
@@ -618,11 +758,18 @@ func _physics_process(delta: float) -> void:
 	if grounded and axis.length_squared() > 0.001:
 		_climb_lip(before, direction.normalized() * speed * axis.length(), delta)
 	if is_on_floor() and not grounded and falling_speed < -1.2:
-		landed.emit(InteriorSurfaces.under(self), falling_speed)
+		# 0.79: a roll asked for just before touching down takes the landing: softer, no stumble, straight into it.
+		var roll_out := _roll_buffer > 0.0 and _can_roll()
+		var felt := falling_speed * (.45 if roll_out else 1.0)
+		landed.emit(InteriorSurfaces.under(self), felt)
 		# A landing plants a foot: restart the stride from a heel strike.
 		_bob_phase = 0.0
-		_landing_velocity = -clampf((-falling_speed - 1.2) * .13, 0.0, .85)
-		jolt(clampf((-falling_speed - 1.2) * .0022, 0.0, .012))
+		_landing_velocity = -clampf((-felt - 1.2) * .13, 0.0, .85)
+		jolt(clampf((-felt - 1.2) * .0022, 0.0, .012))
+		if roll_out:
+			_ground_y = global_position.y
+			_start_roll(_roll_buffer_back)
+			return
 	_push_contacts(approach_velocity, delta)
 	_update_camera(delta, sprinting)
 	if charging_throw:
@@ -724,6 +871,9 @@ func _climb_lip(before: Vector3, wish: Vector3, delta: float) -> void:
 
 ## Hold (E) went down: drop what is held, use the TV, take hold of a door or gate leaf, or pick up.
 func hold_pressed() -> void:
+	# (0.79: the hands are on an edge, or the body is tumbling: nothing is used.)
+	if hanging or rolling:
+		return
 	if hold_hook.is_valid() and hold_hook.call():
 		return
 	if use_hook.is_valid():
@@ -922,6 +1072,13 @@ func _mantle_tick(delta: float) -> void:
 	if m.over:
 		var crest := float(m.top) + .1
 		y = lerpf(from.y, crest, up) if t < .62 else lerpf(crest, to.y, smoothstep(.62, 1.0, t))
+	if m.has("past"):
+		# 0.79: over from a hang: pulled up to the crest, across the top, lowered down the far face to arm's length
+		# under the top (`low`), and let go from there if the ground is further down (`past`: where the body hangs).
+		var crest := float(m.top) + .12
+		var past: Vector3 = m.past
+		flat = from.lerp(past, smoothstep(.3, .8, t))
+		y = lerpf(from.y, crest, smoothstep(0.0, .5, t)) if t < .5 else lerpf(crest, float(m.low), smoothstep(.55, 1.0, t))
 	global_position = Vector3(flat.x, y, flat.z)
 	velocity = Vector3.ZERO
 	var fold := sin(t * PI)
@@ -943,13 +1100,534 @@ func _mantle_tick(delta: float) -> void:
 		_mantle_tilt = Vector3.ZERO
 		_bob_phase = 0.0
 		_landing_velocity = -.4 if m.over else -.28
+		if m.has("past") and float(m.low) > to.y + .05:
+			# Let go on the far side: the rest is a drop (its landing is the ordinary one).
+			var into: Vector3 = m.into
+			velocity = into * .5
+			_landing_velocity = 0.0
+			_coyote_left = 0.0
+			_ground_y = to.y
+			mantled.emit(float(m.height), true)
+			return
 		var axis := Input.get_vector("left", "right", "forward", "back") + touch_move
 		if axis.is_finite() and axis.y < -.2:
 			var forward := (to - from)
 			forward.y = 0.0
 			velocity = forward.normalized() * WALK_SPEED * .7
+		_ground_y = global_position.y
 		stepped.emit(InteriorSurfaces.under(self), .62 if m.over else .5)
 		mantled.emit(float(m.height), bool(m.over))
+
+# ---------------------------------------------------------------- 0.79: the roll
+
+func _can_roll() -> bool:
+	return not (rolling or mantling or hanging or on_ladder or downed or noclip or cutscene or hands_busy \
+		or is_instance_valid(held) or is_pulling() or _roll_wait > 0.0)
+
+func _start_roll(backward: bool) -> void:
+	var heading := global_basis.z if backward else -global_basis.z
+	heading.y = 0.0
+	if heading.length_squared() < .01:
+		return
+	heading = heading.normalized()
+	var planar := Vector3(velocity.x, 0.0, velocity.z)
+	var speed := maxf(ROLL_BACK_SPEED if backward else ROLL_SPEED, planar.dot(heading) * 1.06) * (1.0 - .3 * limp) * gear_speed
+	rolling = true
+	_roll = {"t": 0.0, "time": (ROLL_BACK_TIME if backward else ROLL_TIME) * (1.0 + .3 * limp), "back": backward,
+		"heading": heading, "speed": speed, "eye0": _eye_y, "full": camera_motion >= .5, "side": 1.0 if randf() < .5 else -1.0,
+		"air": 0.0, "hits": 0, "bonk": false}
+	_roll_buffer = 0.0
+	_crouch_tap_at = -10.0
+	_jump_buffer = 0.0
+	charging_throw = false
+	crouching = true
+	_capsule.height = CROUCH_HEIGHT
+	_collision.position.y = CROUCH_HEIGHT * .5
+	velocity.x = heading.x * speed
+	velocity.z = heading.z * speed
+	rolled.emit(backward)
+
+## The tumble: full speed through it, given back over the last third (to a walk if a way is held); off an edge the
+## turn finishes quickly and the fall is a fall; into a wall it stops short with a knock.
+func _roll_tick(delta: float) -> void:
+	var r := _roll
+	if downed:
+		_end_roll()
+		return
+	var grounded := is_on_floor()
+	var rate := 1.0 / float(r.time)
+	if grounded:
+		r.air = 0.0
+		_ground_y = global_position.y
+	else:
+		r.air = float(r.air) + delta
+		if float(r.air) > .18:
+			rate *= 2.2
+	var before := float(r.t)
+	var t := minf(1.0, before + delta * rate)
+	r.t = t
+	var heading: Vector3 = r.heading
+	var axis := _move_axis()
+	var keep := 0.0
+	if axis.length_squared() > .04 and not bool(r.back):
+		keep = WALK_SPEED * .85 * gear_speed
+	var speed := 0.0 if bool(r.bonk) else lerpf(float(r.speed), keep, smoothstep(.62, 1.0, t))
+	if grounded or float(r.air) < .05:
+		velocity.x = heading.x * speed
+		velocity.z = heading.z * speed
+	if grounded and velocity.y < 0.0:
+		velocity.y = 0.0
+	if not grounded:
+		velocity.y -= GRAVITY * delta
+	var falling := velocity.y
+	var was := global_position
+	var approach := velocity
+	move_and_slide()
+	if grounded and not bool(r.bonk) and t < .7 and speed > 1.0:
+		var moved := global_position - was
+		moved.y = 0.0
+		if moved.dot(heading) < speed * delta * .3:
+			r.hits = int(r.hits) + 1
+			if int(r.hits) >= 2:
+				r.bonk = true
+				jolt(.012)
+				shake(.25)
+				stepped.emit(InteriorSurfaces.under(self), .7)
+		else:
+			r.hits = 0
+	if is_on_floor() and not grounded and falling < -1.2:
+		landed.emit(InteriorSurfaces.under(self), falling)
+		_landing_velocity = -clampf((-falling - 1.2) * .13, 0.0, .85)
+	_push_contacts(approach, delta)
+	# The body meets the ground: the hands and a shoulder, the back, the feet.
+	var marks := [.18, .5, .84]
+	var loud := [.5, .58, .62]
+	for i in marks.size():
+		if before < float(marks[i]) and t >= float(marks[i]) and is_on_floor():
+			stepped.emit(InteriorSurfaces.under(self), float(loud[i]))
+			jolt(.004 if i < 2 else .006)
+	r.t0 = before
+	_roll_view(t, delta)
+	if t >= 1.0:
+		_end_roll()
+
+## The view in the roll at `t`: down to the ball's height and up to the stance at the end. Set each physics tick and
+## again each drawn frame between two ticks (`_process`), so the dip is as smooth as the screen.
+## 0.80 (owner, 2026-11-29): "When the player is rolling, do NOT also roll the camera and just keep it upright as it is
+## so dizzying". The lens no longer turns over or leans: the look stays where it was, level, and only the eye's height
+## goes down and back up (the body still tumbles for the squad, squad_pose.gd). `_roll_pitch` / `_roll_tilt` stay 0.
+const ROLL_EYE := ROLL_HUB + .2
+func _roll_pose(t: float) -> void:
+	var r := _roll
+	_roll_pitch = 0.0
+	_roll_tilt = 0.0
+	# Lowest a little after the middle going forward (the shoulders over), a little before it going back.
+	var low := ROLL_EYE if bool(r.full) else ROLL_EYE + .1
+	var tuck := smoothstep(0.0, .3, t) * (1.0 - smoothstep(.7, 1.0, t))
+	var outer := lerpf(float(r.eye0), CROUCH_EYE, smoothstep(0.0, .4, t))
+	_eye_y = lerpf(outer, low, tuck)
+
+func _roll_view(t: float, delta: float) -> void:
+	_roll_pose(t)
+	_mantle_eye = 0.0
+	_bob_weight = lerpf(_bob_weight, 0.0, 1.0 - exp(-10.0 * delta))
+	_sway = lerpf(_sway, 0.0, 1.0 - exp(-10.0 * delta))
+	_eye_offset = lerpf(_eye_offset, 0.0, 1.0 - exp(-10.0 * delta))
+	_breath_offset = 0.0
+	peek = lerpf(peek, 0.0, 1.0 - exp(-14.0 * delta))
+	_landing_spring(delta)
+	camera.fov = lerpf(camera.fov, _base_fov + fov_offset, 1.0 - exp(-fov_rate * delta))
+	_sync_camera(global_position)
+
+func _end_roll() -> void:
+	rolling = false
+	_roll = {}
+	_roll_pitch = 0.0
+	_roll_tilt = 0.0
+	_roll_wait = ROLL_COOLDOWN
+	_bob_phase = 0.0
+	_landing_velocity = minf(_landing_velocity, -.22)
+	# Up where it can stand; still crouched where it cannot, or with Crouch held.
+	_update_stance()
+	if camera != null:
+		camera.rotation = Vector3(_look_pitch + recoil, 0.0, camera.rotation.z)
+		_lens_set = camera.rotation
+
+## The landing spring of `_update_camera` alone (for the moves that keep the camera themselves).
+func _landing_spring(delta: float) -> void:
+	var spring_rate := 15.0
+	var spring_term := (_landing_velocity + spring_rate * _landing_offset) * delta
+	var spring_decay := exp(-spring_rate * delta)
+	_landing_velocity = (_landing_velocity - spring_rate * spring_term) * spring_decay
+	_landing_offset = clampf((_landing_offset + spring_term) * spring_decay, -.06, 0.0)
+	_lip_offset = clampf(_lip_offset * exp(-16.0 * delta), -.3, 0.0)
+
+# ---------------------------------------------------------------- 0.79: the hang
+
+## The hands may close on it: the fixed world (no door, no gate, nothing loose), and none of its unseen walls.
+func _grippable(hit: Dictionary) -> bool:
+	var body: Object = hit.get("collider")
+	if not body is StaticBody3D:
+		return false
+	var node := body as Node
+	if node.is_in_group("interior_doors") or node.get_parent() is InteriorPushGate or node.has_meta("no_grab"):
+		return false
+	return not InteriorSurfaces.unseen(body, int(hit.get("shape", 0)))
+
+## An edge for the hands in front of a body whose feet are at `feet`, facing `forward` (flat): a face in front of the
+## chest, its top between HANG_LOW and HANG_REACH over the feet with nothing over it, a level top both hands find.
+## {edge (on the face, at the top's height), normal (out of the face, flat), top, collider, shape} or {}.
+func _ledge_at(feet: Vector3, forward: Vector3) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var mask := 2
+	var face := {}
+	for h: float in [1.3, 1.05, 1.55, .8]:
+		var from := feet + Vector3.UP * h
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + forward * .78, mask))
+		if hit and absf((hit.normal as Vector3).y) < .45 and _grippable(hit):
+			face = hit
+			break
+	if face.is_empty():
+		return {}
+	var n: Vector3 = face.normal
+	n.y = 0.0
+	n = n.normalized()
+	if forward.dot(-n) < .64:
+		return {}
+	var at: Vector3 = face.position
+	var hi := feet.y + HANG_REACH + .28
+	var lo := feet.y + HANG_LOW - .04
+	var inside := at - n * .1
+	# Nothing over the edge, out from the face to over the top (the face does not carry on up past the reach).
+	if space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, hi, at.z) + n * .32, Vector3(inside.x, hi, inside.z), mask)):
+		return {}
+	var top := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(inside.x, hi, inside.z), Vector3(inside.x, lo, inside.z), mask))
+	if top.is_empty() or (top.normal as Vector3).y < .7 or not _grippable(top):
+		return {}
+	var ty: float = (top.position as Vector3).y
+	# The edge: the face just under the top, upright (a slope or a step is not an edge to hold).
+	var below := Vector3(at.x, ty - .07, at.z)
+	var lip := space.intersect_ray(PhysicsRayQueryParameters3D.create(below + n * .32, below - n * .2, mask))
+	if lip.is_empty() or absf((lip.normal as Vector3).y) > .45:
+		return {}
+	var ln: Vector3 = lip.normal
+	ln.y = 0.0
+	if ln.length_squared() < .01 or ln.normalized().dot(n) < .9:
+		return {}
+	var edge: Vector3 = lip.position
+	edge.y = ty
+	# Both hands on it: the top is there, level, a hand's breadth either side.
+	var right := (-n).cross(Vector3.UP).normalized()
+	for side: float in [-1.0, 1.0]:
+		var hand := edge + right * (.22 * side) - n * .07
+		var under := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(hand.x, ty + .3, hand.z), Vector3(hand.x, ty - .2, hand.z), mask))
+		if under.is_empty() or (under.normal as Vector3).y < .7 or absf((under.position as Vector3).y - ty) > .06:
+			return {}
+	return {"edge": edge, "normal": n, "top": ty, "collider": top.collider, "shape": int(top.get("shape", 0)), "right": right}
+
+## Is the top still under the hands (a gate swung, a shutter came down, a prop that was held gone)? Only that: a
+## railing over a walkway or a deck with nothing under it does not make an edge let go.
+func _top_under_hands(h: Dictionary) -> bool:
+	var space := get_world_3d().direct_space_state
+	var edge: Vector3 = h.edge
+	var n: Vector3 = h.normal
+	var right: Vector3 = h.right
+	var ty := float(h.top)
+	for side: float in [-1.0, 1.0]:
+		var hand := edge + right * (.22 * side) - n * .07
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(hand.x, ty + .3, hand.z), Vector3(hand.x, ty - .2, hand.z), 2))
+		if hit.is_empty() or (hit.normal as Vector3).y < .7 or absf((hit.position as Vector3).y - ty) > .08 or not _grippable(hit):
+			return false
+	return true
+
+## The edge held from a hang whose feet are at `feet`, its face's normal `n`: looked for as at the moment the hands
+## caught it (the face just under the top, not down at the body: a deck's or a slab's edge has nothing under it).
+func _ledge_near(feet: Vector3, n: Vector3) -> Dictionary:
+	return _ledge_at(Vector3(feet.x, feet.y + HANG_DROP - 1.45, feet.z), -n)
+
+## Where the hands would take hold from `feet` facing `forward`, with the ground the jump left at `ground_y`, and what
+## the body could do from there ({} when there is no edge to hold, or nothing to do from it): the ledge (see
+## `_ledge_at`) with `feet` (the hang) and `plan` (`_hang_plan`). tests/coop_hole_audit.gd asks it from every place.
+func hang_probe(feet: Vector3, forward: Vector3, ground_y: float) -> Dictionary:
+	forward.y = 0.0
+	if forward.length_squared() < .01:
+		return {}
+	var l := _ledge_at(feet, forward.normalized())
+	if l.is_empty() or float(l.top) - ground_y > HANG_RISE:
+		return {}
+	var n: Vector3 = l.normal
+	var hang_feet: Vector3 = (l.edge as Vector3) + n * HANG_GAP - Vector3.UP * HANG_DROP
+	if not _fits(hang_feet, _standing_shape):
+		return {}
+	var plan := _hang_plan(l, hang_feet)
+	if plan.is_empty():
+		return {}
+	l.feet = hang_feet
+	l.plan = plan
+	return l
+
+## From a hang on ledge `l` (the body's feet at `feet`): {kind "up", to, stands} onto a top to stand on, {kind "over",
+## to, thick, past, low} over a wall or an obstacle to the ground beyond, or {} (the climb's rules: player.gd
+## `_try_mantle`).
+## (Tests: `plan_trace` prints why a hang's plan was refused.)
+static var plan_trace := false
+
+func _hang_plan(l: Dictionary, feet: Vector3) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var mask := 2
+	var n: Vector3 = l.normal
+	var into := -n
+	var edge: Vector3 = l.edge
+	var ty := float(l.top)
+	var right: Vector3 = l.right
+	# Room over the body to pull up into (no eave, no ceiling just over the edge).
+	if test_move(Transform3D(Basis.IDENTITY, feet), Vector3.UP * (HANG_DROP - .3)):
+		if plan_trace: print("HANG_PLAN no room over the body at ", feet)
+		return {}
+	if not InteriorSurfaces.rail(l.collider, int(l.shape)):
+		var to := edge + into * .34
+		var deep := space.intersect_ray(PhysicsRayQueryParameters3D.create(edge + into * .46 + Vector3.UP * .3, edge + into * .46 + Vector3.DOWN * .2, mask))
+		var on := space.intersect_ray(PhysicsRayQueryParameters3D.create(to + Vector3.UP * .3, to + Vector3.DOWN * .2, mask))
+		if deep and on and (deep.normal as Vector3).y > .7 and (on.normal as Vector3).y > .7 \
+				and absf((deep.position as Vector3).y - ty) < .16 and absf((on.position as Vector3).y - ty) < .16 \
+				and not InteriorSurfaces.unseen(on.collider, int(on.get("shape", 0))):
+			to.y = (on.position as Vector3).y
+			var wide := true
+			for side: float in [-1.0, 1.0]:
+				var beside := to + right * (.24 * side)
+				var foot := space.intersect_ray(PhysicsRayQueryParameters3D.create(beside + Vector3.UP * .3, beside + Vector3.DOWN * .25, mask))
+				if foot.is_empty() or (foot.normal as Vector3).y < .7:
+					wide = false
+					break
+			if wide and not InteriorSurfaces.no_perch(to) and not InteriorSurfaces.grab_banned(to) and not _roof_like(to, ty):
+				var stands := _fits(to, _standing_shape)
+				if stands or _fits(to, _crouch_shape):
+					return {"kind": "up", "to": to, "stands": stands}
+				if plan_trace: print("HANG_PLAN up: no room to stand or crouch at ", to)
+			elif plan_trace: print("HANG_PLAN up: wide %s perch %s banned %s roof %s at %s" % [wide, InteriorSurfaces.no_perch(to), InteriorSurfaces.grab_banned(to), _roof_like(to, ty), to])
+		elif plan_trace: print("HANG_PLAN up: no top (deep %s on %s) at %s" % [str(deep.get("position", "-")), str(on.get("position", "-")), to])
+	# Over: how thick it is (its far face, from beyond, back toward the edge just under the top).
+	var probe := edge + Vector3.UP * -.08
+	var back := space.intersect_ray(PhysicsRayQueryParameters3D.create(probe + into * 1.1, probe + n * .05, mask))
+	if back.is_empty() or (back.normal as Vector3).dot(into) < .8:
+		if plan_trace: print("HANG_PLAN over: no far face")
+		return {}
+	var thick := (back.position as Vector3).distance_to(probe) * absf((back.position as Vector3 - probe).normalized().dot(into))
+	if thick > .95:
+		if plan_trace: print("HANG_PLAN over: too thick %.2f" % thick)
+		return {}
+	# Hunched over the top, nothing in the way across it, and ground on the far side not far down.
+	if not _fits(edge + into * minf(thick * .5, .3) + Vector3.UP * .01, _crouch_shape):
+		if plan_trace: print("HANG_PLAN over: no crouch room on the top")
+		return {}
+	var clear := edge + Vector3.UP * .45
+	var beyond := thick + .55
+	var across := space.intersect_ray(PhysicsRayQueryParameters3D.create(clear, clear + into * (beyond + .3), mask))
+	if across:
+		if plan_trace: print("HANG_PLAN over: something across the top: ", across.collider, " at ", across.position)
+		return {}
+	var land_from := edge + into * beyond + Vector3.UP * .3
+	var land := space.intersect_ray(PhysicsRayQueryParameters3D.create(land_from, land_from + Vector3.DOWN * (HANG_OVER_DROP + .3), mask))
+	if land.is_empty() or (land.normal as Vector3).y < .7:
+		if plan_trace: print("HANG_PLAN over: no ground beyond")
+		return {}
+	var to: Vector3 = land.position
+	# Never down into a pit: the far side's ground no lower than VAULT_DROP under the near side's.
+	var near := space.intersect_ray(PhysicsRayQueryParameters3D.create(feet + Vector3.UP * .1, feet + Vector3.DOWN * 3.5, mask))
+	var near_y := (near.position as Vector3).y if near else feet.y - 3.0
+	if to.y < near_y - VAULT_DROP or ty - to.y > HANG_OVER_DROP:
+		if plan_trace: print("HANG_PLAN over: the far ground too low (%.2f, near %.2f, top %.2f)" % [to.y, near_y, ty])
+		return {}
+	if InteriorSurfaces.no_perch(to) or InteriorSurfaces.grab_banned(to) or InteriorSurfaces.unseen(land.collider, int(land.get("shape", 0))):
+		return {}
+	if not _fits(to, _standing_shape):
+		if plan_trace: print("HANG_PLAN over: no standing room beyond at ", to)
+		return {}
+	# Down the far face to arm's length, then let go.
+	var past := edge + into * (thick + HANG_GAP)
+	past.y = to.y
+	if not _fits(Vector3(past.x, maxf(to.y, ty - HANG_DROP + .2), past.z), _standing_shape):
+		return {}
+	return {"kind": "over", "to": to, "thick": thick, "past": past, "low": maxf(to.y, ty - HANG_DROP + .2)}
+
+## A roof, not a perch: the top carries on level a long way round where the body would stand (five of eight points
+## 2.6 m out). A wall's, a shelf's, a container's or a bus's top does not; a building's or a shelter's does.
+func _roof_like(to: Vector3, ty: float) -> bool:
+	var space := get_world_3d().direct_space_state
+	var level := 0
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var at := to + Vector3(cos(a), 0.0, sin(a)) * 2.6
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, ty + .5, at.z), Vector3(at.x, ty - .5, at.z), 2))
+		if hit and (hit.normal as Vector3).y > .7 and absf((hit.position as Vector3).y - ty) < .25:
+			level += 1
+			if level >= 5:
+				return true
+	return false
+
+func _try_hang() -> bool:
+	if hanging or mantling or rolling or noclip or cutscene or not mantle_enabled or downed or is_instance_valid(held) \
+			or is_pulling() or hands_busy or on_ladder:
+		return false
+	var forward := -global_basis.z
+	var l := hang_probe(global_position, forward, _ground_y)
+	if l.is_empty():
+		return false
+	hanging = true
+	_hang = l
+	_hang.caught = global_position
+	_hang.t = 0.0
+	_hang.check = .25
+	_hang.push = 0.0
+	_hang.denied = 0.0
+	_hang.slide = 0.0
+	_hang.moved = 0.0
+	_hang.surface = InteriorSurfaces.at((l.edge as Vector3) + Vector3.UP * .05, get_tree())
+	_hang_letgo = false
+	velocity = Vector3.ZERO
+	crouching = false
+	_capsule.height = STANDING_HEIGHT
+	_collision.position.y = STANDING_HEIGHT * .5
+	# The weight comes onto the arms: the eye drops and comes back, the hands' sound on the edge.
+	_landing_velocity = -.5
+	jolt(.008)
+	stepped.emit(String(_hang.surface), .45)
+	hung.emit(float(l.top) - (l.feet as Vector3).y)
+	return true
+
+func _hang_tick(delta: float) -> void:
+	var h := _hang
+	h.t = float(h.t) + delta
+	h.denied = maxf(0.0, float(h.denied) - delta)
+	var feet: Vector3 = h.feet
+	var n: Vector3 = h.normal
+	if float(h.t) < .16:
+		global_position = (h.caught as Vector3).lerp(feet, smoothstep(0.0, .16, float(h.t)))
+	else:
+		global_position = feet
+	velocity = Vector3.ZERO
+	# Down, the ledge gone (a gate swung, a shutter came down), or let go.
+	h.check = float(h.check) - delta
+	var gone := false
+	if float(h.check) <= 0.0:
+		h.check = .25
+		gone = not _top_under_hands(h)
+	if downed or gone or (_hang_letgo and float(h.t) > .12):
+		_let_go()
+		return
+	var axis := _move_axis()
+	if float(h.t) > .18:
+		if axis.y < -.5 or _jump_buffer > 0.0:
+			h.push = float(h.push) + delta
+			if (float(h.push) > .1 or _jump_buffer > 0.0) and float(h.denied) <= 0.0:
+				_jump_buffer = 0.0
+				if _climb_from_hang():
+					return
+		else:
+			h.push = 0.0
+		if axis.y > .55:
+			_let_go()
+			return
+		if absf(axis.x) > .3 and absf(axis.x) > absf(axis.y) * .8:
+			_shimmy(signf(axis.x), delta)
+		else:
+			h.slide = lerpf(float(h.slide), 0.0, 1.0 - exp(-10.0 * delta))
+	_jump_buffer = maxf(0.0, _jump_buffer - delta)
+	# The view: the eye just under the edge, the body swinging a little on the arms.
+	var swing := sin(float(h.t) * 2.3) * .006 * (1.0 - smoothstep(0.0, 3.0, float(h.t)) * .5)
+	_eye_y = lerpf(_eye_y, STANDING_EYE, 1.0 - exp(-13.0 * delta))
+	_mantle_eye = lerpf(_mantle_eye, swing - absf(float(h.slide)) * .02, 1.0 - exp(-8.0 * delta))
+	_mantle_tilt = Vector3(0.0, 0.0, float(h.slide) * .035)
+	_bob_weight = lerpf(_bob_weight, 0.0, 1.0 - exp(-8.0 * delta))
+	_sway = lerpf(_sway, 0.0, 1.0 - exp(-8.0 * delta))
+	_eye_offset = lerpf(_eye_offset, 0.0, 1.0 - exp(-8.0 * delta))
+	peek = lerpf(peek, 0.0, 1.0 - exp(-12.0 * delta))
+	_breath_offset = 0.0
+	_landing_spring(delta)
+	_sync_camera(global_position)
+
+## Left / Right: the hands along the edge, as far as it goes on (the same height, room for the body).
+func _shimmy(dir: float, delta: float) -> void:
+	var h := _hang
+	var right: Vector3 = h.right
+	var step := right * dir * SHIMMY_SPEED * (1.0 - .3 * limp) * delta
+	var feet: Vector3 = h.feet
+	var next := feet + step
+	var lead := _ledge_near(next + right * dir * .3, h.normal)
+	var l := _ledge_near(next, h.normal)
+	if l.is_empty() or lead.is_empty() or absf(float(l.top) - float(h.top)) > .1 or absf(float(lead.top) - float(h.top)) > .1 \
+			or test_move(Transform3D(Basis.IDENTITY, feet), step):
+		h.slide = lerpf(float(h.slide), 0.0, 1.0 - exp(-10.0 * delta))
+		return
+	var hang_feet: Vector3 = (l.edge as Vector3) + (l.normal as Vector3) * HANG_GAP - Vector3.UP * HANG_DROP
+	if not _fits(hang_feet, _standing_shape):
+		return
+	for k: String in ["edge", "normal", "top", "collider", "shape", "right"]:
+		h[k] = l[k]
+	h.feet = hang_feet
+	h.slide = lerpf(float(h.slide), dir, 1.0 - exp(-8.0 * delta))
+	h.moved = float(h.moved) + step.length()
+	# A hand over the other every so often.
+	if float(h.moved) > .32:
+		h.moved = 0.0
+		stepped.emit(String(h.surface), .18)
+
+## Forward / Jump on a hang: up onto the top, or over it; or, where neither is possible here, a strain and nothing.
+func _climb_from_hang() -> bool:
+	var h := _hang
+	var feet: Vector3 = h.feet
+	var plan := _hang_plan(h, feet)
+	if plan.is_empty():
+		h.denied = .6
+		h.push = 0.0
+		jolt(.006)
+		_landing_velocity = -.25
+		return false
+	var into := -(h.normal as Vector3)
+	var height := float(h.top) - feet.y
+	hanging = false
+	_hang = {}
+	mantling = true
+	velocity = Vector3.ZERO
+	var side := 1.0 if randf() < .5 else -1.0
+	if String(plan.kind) == "up":
+		_mantle = {"from": feet, "to": plan.to, "top": float(h.top), "height": height, "over": false, "t": 0.0,
+			"time": (.95 + .1 * height) * (1.0 + .55 * limp), "side": side, "planted": true, "surface": h.surface, "into": into, "hang": true}
+		if not bool(plan.stands):
+			crouching = true
+			_capsule.height = CROUCH_HEIGHT
+			_collision.position.y = CROUCH_HEIGHT * .5
+	else:
+		_mantle = {"from": feet, "to": plan.to, "top": float(h.top), "height": height, "over": true, "t": 0.0,
+			"time": (1.05 + .15 * float(plan.thick)) * (1.0 + .55 * limp), "side": side, "planted": true, "surface": h.surface,
+			"into": into, "hang": true, "past": plan.past, "low": float(plan.low)}
+		crouching = true
+		_capsule.height = CROUCH_HEIGHT
+		_collision.position.y = CROUCH_HEIGHT * .5
+	return true
+
+## 0.79: a roll or a hang ended at once, the view upright (a teleport, noclip, a film).
+func _cancel_moves() -> void:
+	if rolling:
+		_end_roll()
+	if hanging:
+		hanging = false
+		_hang = {}
+		_hang_letgo = false
+		_mantle_eye = 0.0
+		_mantle_tilt = Vector3.ZERO
+
+func _let_go() -> void:
+	var n: Vector3 = _hang.normal if _hang.has("normal") else Vector3.ZERO
+	hanging = false
+	_hang = {}
+	_hang_letgo = false
+	_hang_wait = HANG_REGRAB
+	_coyote_left = 0.0
+	_jump_buffer = 0.0
+	_mantle_eye = 0.0
+	_mantle_tilt = Vector3.ZERO
+	velocity = n * .7 + Vector3.DOWN * .4
 
 func _update_stance() -> void:
 	var wants_crouch := downed or touch_crouching or (InputMap.has_action("crouch") and Input.is_action_pressed("crouch"))
@@ -1199,8 +1877,20 @@ func reset_motion(spawn_position: Vector3, restore_stance := true) -> void:
 	_bob_roll = 0.0
 	_jolt = 0.0
 	mantling = false
+	_mantle = {}
 	_mantle_eye = 0.0
 	_mantle_tilt = Vector3.ZERO
+	rolling = false
+	_roll = {}
+	_roll_pitch = 0.0
+	_roll_tilt = 0.0
+	_roll_buffer = 0.0
+	_crouch_tap_at = -10.0
+	hanging = false
+	_hang = {}
+	_hang_letgo = false
+	_hang_wait = 0.0
+	_ground_y = spawn_position.y
 	_limp_pitch = 0.0
 	peek = 0.0
 	stumble = 0.0

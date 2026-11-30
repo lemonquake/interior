@@ -183,12 +183,13 @@ class Kit:
         if dual:
             self.cyl(c - h * 3.1, c - h * 1.05, r, tyre, seg=22, bevel=r * .14)
 
-    def shards(self, lo, hi, plane, mat="glass", n=7):
-        """Broken glass left in a frame: jagged teeth along its edges. `plane` "x" (pane across x) or "z"."""
+    def shards(self, lo, hi, plane, mat="glass", n=7, edges=(0, 1, 2, 3)):
+        """Broken glass left in a frame: jagged teeth along its edges. `plane` "x" (pane across x) or "z". `edges`:
+        which of them keep teeth (0 bottom, 1 top, 2 and 3 the sides): a doorway keeps none along its sill (0.71)."""
         lo = Vector(lo)
         hi = Vector(hi)
         r = self.r
-        for edge in range(4):
+        for edge in edges:
             for k in range(r.randint(1, n // 2 + 1)):
                 if plane == "x":
                     x = lo.x
@@ -395,8 +396,15 @@ def bus(k, walk):
     # ------------------------------------------------------------ inside
     k.span((.06, .3, .06), (W - .06, F, L - .06), "floor")
     k.span((.12, F, .12), (W - .12, F + .004, L - .12), "floor")
-    for x in (.09, W - .09):
-        k.span((x - .02, F, .2), (x + .02, 1.14, L - .4), "interior")
+    # The linings below the windows (0.71: cut at the doorways: they ran on across both doors, a waist-high panel
+    # in each opening that read as a shut door and that the squad walked through).
+    k.span((.07, F, .2), (.11, 1.14, L - .4), "interior")
+    z = .2
+    for d in list(DOORS) + [L - .4 + .62]:
+        a = min(d - .62, L - .4)
+        if a > z + .05:
+            k.span((W - .11, F, z), (W - .07, 1.14, a), "interior")
+        z = d + .62
     k.span((.1, 2.6, .1), (W - .1, 2.64, L - .1), "interior")
     k.span((.1, 2.4, .1), (.26, 2.6, L - .1), "interior")
     k.span((W - .26, 2.4, .1), (W - .1, 2.6, L - .1), "interior")
@@ -479,16 +487,24 @@ def bus(k, walk):
         for i in range(10):
             p = Vector((W + r.uniform(.2, 1.6), .015, d + r.uniform(-1.2, 1.0)))
             k.quad([p, p + Vector((r.uniform(.04, .12), 0, r.uniform(-.06, .06))), p + Vector((r.uniform(-.05, .05), 0, r.uniform(.05, .14)))], "glass")
-        hinge = Vector((W + .03, 1.4, d - .62))
-        sw = rot_y(-1.25) @ rot_z(.18)
-        k.box(tuple(hinge + sw @ Vector((0, 0, -.3))), (.045, 2.0, .56), "trim", .015, rot=sw)
-        k.shards((W + .005, F + .05, d - .52), (W + .005, 2.5, d + .52), "x", "glass", 6)
-        # Front door: folded in against its frame, one leaf's glass gone.
+        # (0.71: the doorways read open, owner: "they SHOULD appear as broken": nothing stands in the opening. The other
+        # leaf torn back past its hinge and bent, hanging flat against the body behind the door; the rubber seal ripped
+        # out and hanging; only a few teeth of glass left along the top and the sides of the frame, none on the sill.)
+        torn = rot_y(-.29) @ rot_z(.1)
+        k.box((W + .12, 1.32, d - .56 - .3), (.045, 1.9, .56), "trim", .015, rot=torn)
+        k.box((W + .16, .72, d - .56 - .33), (.05, .6, .44), "dark", 0.0, rot=torn @ rot_x(.35))
+        k.bar((W + .02, 2.5, d + .5), (W + .16, 1.55, d + .38), .02, "dark")
+        k.bar((W + .02, 2.5, d - .5), (W + .1, 1.9, d - .62), .02, "dark")
+        k.shards((W + .005, F + .05, d - .52), (W + .005, 2.5, d + .52), "x", "glass", 4, edges=(1, 2, 3))
+        # Front door: both leaves gone. One lies on the road below the step, buckled; the other hangs off its top
+        # hinge, wrenched out past square, swinging out over the step toward the front.
         d = DOORS[1]
-        for sgn in (-1, 1):
-            c = (W - .2, 1.42, d + sgn * .42)
-            leaf(c, rot_y(sgn * 1.25), sgn > 0)
-        k.shards((W + .005, F + .05, d - .52), (W + .005, 2.5, d + .52), "x", "glass", 4)
+        k.box((W + .95, .07, d + .35), (.56, .045, 2.0), "trim", .015, rot=rot_y(-.5) @ rot_z(.06))
+        k.box((W + .95, .1, d + .35), (.42, .03, .75), "dark", 0.0, rot=rot_y(-.5) @ rot_z(.06))
+        hang = rot_y(-1.95) @ rot_x(.18)
+        k.box((W + .03 + .28 * math.sin(1.95), 1.36, d + .56 - .28 * math.cos(1.95)), (.045, 1.95, .56), "trim", .015, rot=hang)
+        k.bar((W + .02, 2.5, d - .45), (W + .14, 1.7, d - .32), .02, "dark")
+        k.shards((W + .005, F + .05, d - .52), (W + .005, 2.5, d + .52), "x", "glass", 4, edges=(1, 2, 3))
     else:
         for d in DOORS:
             for sgn in (-1, 1):
@@ -560,16 +576,20 @@ def metro(k, kind):
                 hang = rot_y(.55) @ rot_z(-.14)
                 k.box((x - .3, .95, d + .72), (.04, 1.92, .64), "metal", .01, rot=hang)
                 k.box((x - .32, 1.35, d + .72), (.045, .8, .5), "dark", .0, rot=hang)
-                k.shards((x - .005, .08, d - .6), (x - .005, 2.0, d + .6), "x", "glass", 6)
+                k.shards((x - .005, .08, d - .6), (x - .005, 2.0, d + .6), "x", "glass", 4, edges=(1, 2, 3))
                 for i in range(5):
                     a = Vector((x - .01, r.uniform(.3, 1.7), d + r.uniform(-.6, .6)))
                     k.bar(a, a + Vector((0, r.uniform(-.2, .2), r.uniform(-.4, .4))), .006, "crack")
                 continue
+            # (0.71: across the car from the forced door its twin was pulled a hand apart too: the dark shows
+            # between its leaves, so the way in does not look like a shut door with the car's far side behind it.)
+            ajar = .46 if (out > 0 and abs(d - forced) < .1) else .33
             for sgn in (-1, 1):
-                c = (x + out * .02, 1.02, d + sgn * .33)
+                c = (x + out * .02, 1.02, d + sgn * ajar)
                 k.box(c, (.04, 2.04, .64), "metal", .01)
                 k.box((c[0] + out * .006, 1.45, c[2]), (.01, .8, .44), "glass")
-            k.box((x + out * .03, 1.02, d), (.015, 2.0, .02), "dark")
+            if ajar < .4:
+                k.box((x + out * .03, 1.02, d), (.015, 2.0, .02), "dark")
     side(0.0, -1)
     side(W, 1)
     # Roof: rounded along both sides; vents.
@@ -578,8 +598,15 @@ def metro(k, kind):
         k.box((W * .5, 3.2, 3.5 + i * 5.8), (1.4, .14, 1.8), "trim", .05, 2)
     # Floor, linings, the ceiling with its light coves (the tubes glow from outer_world.gd).
     k.span((.06, -.08, .06), (W - .06, 0, L - .06), "floor")
+    # (0.71: the linings cut at every doorway: they ran on across the doors, a waist-high panel in the forced door
+    # that the squad walked through.)
     for x in (.08, W - .08):
-        k.span((x - .02, 0, .2), (x + .02, .95, L - .2), "interior")
+        z = .2
+        for d in list(C_DOORS) + [L - .2 + .7]:
+            a = min(d - .7, L - .2)
+            if a > z + .05:
+                k.span((x - .02, 0, z), (x + .02, .95, a), "interior")
+            z = d + .7
     k.span((.1, 2.62, .1), (W - .1, 2.66, L - .1), "interior")
     for x in (.1, W - .52):
         k.span((x, 2.45, .1), (x + .42, 2.62, L - .1), "interior")
@@ -623,12 +650,20 @@ def metro(k, kind):
             k.span((W * .5 - .6, 2.08, z - .06), (W * .5 + .6, 2.9, z + .06), "paint")
             for dx in (-.62, .62):
                 k.box((W * .5 + dx, 1.04, z), (.06, 2.1, .14), "dark")
-            # The bellows: dark folds out to the next car.
+            # The bellows: dark folds out to the next car, round the way through (0.71: they were drawn as panels
+            # right across it, so the gangway looked shut while the squad walked through it).
             for i in range(5):
                 zz = z + out * (.06 + i * .075)
-                k.box((W * .5, 1.1, zz), (1.5, 2.3, .04), "dark", .02)
+                k.span((W * .5 - .76, 0, zz - .02), (W * .5 - .62, 2.36, zz + .02), "dark")
+                k.span((W * .5 + .62, 0, zz - .02), (W * .5 + .76, 2.36, zz + .02), "dark")
+                k.span((W * .5 - .76, 2.12, zz - .02), (W * .5 + .76, 2.36, zz + .02), "dark")
                 k.span((W * .5 - .7, 0, zz - .02), (W * .5 - .64, 2.2, zz + .02), "rubber")
                 k.span((W * .5 + .64, 0, zz - .02), (W * .5 + .7, 2.2, zz + .02), "rubber")
+            # The end door that shut the gangway: torn off its track, leaning against the car's end beside the way
+            # through, its glass gone; the empty track along the top of the opening.
+            k.box((W * .5 + 1.0, 1.0, z - out * .2), (.6, 1.95, .04), "metal", .01, rot=rot_x(out * .14) @ rot_z(.05))
+            k.box((W * .5 + 1.0, 1.42, z - out * .22), (.4, .7, .01), "dark", 0.0, rot=rot_x(out * .14) @ rot_z(.05))
+            k.box((W * .5, 2.04, z - out * .07), (1.24, .05, .05), "metal", .005)
             for i in range(5):
                 zz = z + out * (.06 + i * .075)
                 k.span((W * .5 - .64, 2.2, zz - .02), (W * .5 + .64, 2.26, zz + .02), "rubber")

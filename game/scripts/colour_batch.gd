@@ -54,7 +54,9 @@ static func merged_material(sig: String, like: StandardMaterial3D) -> StandardMa
 ## The kits (id -> InteriorBoxKit) made into meshes under `parent`. `material_of(id)` is the id's material,
 ## `dress(mesh, id)` sets what the caller sets on each mesh (layers, shadow, range): ids dressed differently never
 ## share a mesh. Returns how many meshes were made.
-static func commit_kits(parent: Node3D, kits: Dictionary, material_of: Callable, dress: Callable) -> int:
+## 0.72: `cell` wider for what is only ever seen far off (a skyline: no lamp near it, and a 24 m square of it was a draw
+## of its own for nothing).
+static func commit_kits(parent: Node3D, kits: Dictionary, material_of: Callable, dress: Callable, cell := CELL) -> int:
 	var groups := {}
 	var order: Array[String] = []
 	var probe := MeshInstance3D.new()
@@ -101,7 +103,7 @@ static func commit_kits(parent: Node3D, kits: Dictionary, material_of: Callable,
 			var colour := (material_of.call(id) as StandardMaterial3D).albedo_color
 			for k in kit.shape_v.size():
 				var p := kit.vertices[kit.shape_v[k]]
-				var c := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
+				var c := Vector2i(floori(p.x / cell), floori(p.z / cell))
 				if not cells.has(c): cells[c] = InteriorBoxKit.new()
 				(cells[c] as InteriorBoxKit).take_shape(kit, k, colour)
 		var material := merged_material(str(groups[key].sig), material_of.call(first))

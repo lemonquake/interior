@@ -91,6 +91,8 @@ func setup(main_node: Node) -> void:
 	player.stepped.connect(_on_step)
 	player.landed.connect(_on_landed)
 	player.mantled.connect(_on_mantled)
+	# 0.79: a roll costs breath like a short climb.
+	player.rolled.connect(func(_back: bool) -> void: stamina = maxf(0.0, stamina - .07))
 
 func health() -> float:
 	return director.health
@@ -176,7 +178,7 @@ func _apply(delta: float) -> void:
 
 ## H held, standing still, on an open wound.
 func _bind(delta: float, moving: float) -> void:
-	var held := bleeding > 0.0 and ((InputMap.has_action("heal") and Input.is_action_pressed("heal")) or player.touch_binding) and moving < 1.3 and not player.mantling
+	var held := bleeding > 0.0 and ((InputMap.has_action("heal") and Input.is_action_pressed("heal")) or player.touch_binding) and moving < 1.3 and not player.mantling and not player.rolling and not player.hanging
 	var pad: Variant = main.get("touch")
 	if pad != null and pad is InteriorTouchControls:
 		(pad as InteriorTouchControls).set_wound_state(bleeding > 0.0)
@@ -208,7 +210,7 @@ func _rustle() -> void:
 
 ## T (0.48; V before): both hands out. Whatever stands close in front reels back, and loose things are pushed.
 func shove() -> int:
-	if _since_shove < SHOVE_WAIT or player.mantling or player.hands_busy or not player.playing or player.cutscene:
+	if _since_shove < SHOVE_WAIT or player.mantling or player.rolling or player.hanging or player.hands_busy or not player.playing or player.cutscene:
 		return -1
 	_since_shove = 0.0
 	shoves += 1

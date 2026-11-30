@@ -509,6 +509,8 @@ func omni(r: int, at: Vector3, color: Color, energy: float, reach: float, shadow
 
 func place(r: int, path: String, at: Vector3, yaw_deg := 0.0, scale := 1.0) -> Node3D:
 	var n: Node3D = InteriorModelKit.place(roots[r], path, at, yaw_deg, scale, "bottom", Vector3.ZERO)
+	# (0.71: drawn solid, solid where it is drawn.)
+	InteriorModelKit.fit_if_solid(bodies[r], n, path)
 	if n != null:
 		for g in n.find_children("*", "GeometryInstance3D", true, false):
 			(g as GeometryInstance3D).visibility_range_end = 60.0
@@ -1003,7 +1005,7 @@ func _barricade(k: int, st: int) -> void:
 	lamps.append([omni(lit(k), e + Vector3(0, -.4, -.6), Color(1.0, .38, .26), .8, 6.0), .8, 3, rng.randf_range(.6, 2.0), null])
 	# A note taped to the wall at the foot, in marker: where to go instead.
 	var other: String = ["BLOCKED\nuse the MAIN stairs (lobby)", "BLOCKED\nBOTH STAIRS\nfire exit - east end\nof the hall", "BLOCKED\nuse WEST stairs",
-		"BLOCKED. BOTH.\nKuya Boy's ladder\nin MAINTENANCE\ngoes up to 5th\n(the vent)"][k]
+		"BLOCKED. BOTH.\nBoy's ladder\nin MAINTENANCE\ngoes up to 5th\n(the vent)"][k]
 	var note_x: float = (0.4 if st == STAIR_W else 55.6)
 	var note_at := Vector3(note_x, k * H + 1.5, 526.0)
 	bx(k, note_at, Vector3(.01, .36, .42), "#ece8dc")
@@ -1223,6 +1225,18 @@ func _classroom(k: int, x0: float, x1: float, z0: float, z1: float, south: bool,
 			if flat: at = Vector3(x1 - 1.4 + (row - 1) * .06, y + [.3, .62, 1.02, 1.34][layer] + row * .04, z1 - .65)
 			var desk: MeshInstance3D = s.piece(_barricade_501, at, Vector3(1.2, .04, .6) if flat else Vector3(1.2, .6, .04), "dark_wooden_planks|#8a6a4a")
 			desk.basis = Basis(Vector3.UP, rng.randf_range(-.06, .06))
+		# (0.71: the pile stops a body, against the door and where it is dragged to when the door opens.)
+		var pile := StaticBody3D.new()
+		pile.name = "501 barricade body"
+		pile.collision_layer = 2
+		pile.collision_mask = 0
+		_barricade_501.add_child(pile)
+		var pile_shape := CollisionShape3D.new()
+		var pile_box := BoxShape3D.new()
+		pile_box.size = Vector3(1.26, 1.7, .66)
+		pile_shape.shape = pile_box
+		pile_shape.position = Vector3(x1 - 1.4, y + .85, z1 - .64)
+		pile.add_child(pile_shape)
 		for i in 6: bx(k, Vector3(x0 + 2.5 + i * .8, y + .03, z0 + 1.6), Vector3(.7, .05, 1.8), ["#6a2a2a", "#2a3a5a", "#3a4a2a"][i % 3])
 		cyl(k, Vector3(x0 + 4.0, y + .15, zc), .08, .3, "#2b2b28")
 		bx(k, Vector3(x0 + 4.0, y + .33, zc), Vector3(.1, .08, .1), "glow#ffd08a*5.0")
@@ -1351,7 +1365,7 @@ func _lobby(k: int, x0: float, x1: float, z0: float, z1: float) -> void:
 	# The founder's plaque and the school's name in steel letters over it.
 	var px := x1 - .14
 	bx(k, Vector3(px, y + 1.65, 517.6), Vector3(.05, 1.1, 1.9), "#7a5a26")
-	label(lit(k), Vector3(px - .03, y + 1.7, 517.6), "PROF. IVAN LAWRENCE\nCOLLEGE OF SCIENCE AND TECHNOLOGY\n\nFounded 2009 by Prof. Ivan Lawrence\nfor the young people of the barangays.\n\"Science for every barangay.\"", .055, -PI * .5, Color(.95, .85, .55))
+	label(lit(k), Vector3(px - .03, y + 1.7, 517.6), "PROF. IVAN LAWRENCE\nCOLLEGE OF SCIENCE AND TECHNOLOGY\n\nFounded 2009 by Prof. Ivan Lawrence\nfor the young people of every district.\n\"Science for every district.\"", .055, -PI * .5, Color(.95, .85, .55))
 	label(lit(k), Vector3(px - .03, y + 2.75, 517.6), "P I L C S T", .26, -PI * .5, Color(.82, .82, .8))
 	cyl(k, Vector3(x0 + .16, y + 2.3, 518.0), .45, .04, "#5a1218", Basis(Vector3.FORWARD, PI * .5), 24)
 	cyl(k, Vector3(x0 + .19, y + 2.3, 518.0), .36, .03, "#c8a040", Basis(Vector3.FORWARD, PI * .5), 24)
@@ -1403,7 +1417,7 @@ func _registrar(k: int, x0: float, x1: float, z0: float, z1: float) -> void:
 	var y := k * H
 	# The service counter splitting the room, its glass and the window signs.
 	bx(k, Vector3((x0 + x1) * .5, y + .55, 517.6), Vector3(x1 - x0 - 1.4, 1.1, .5), "#6a6e66", true)
-	bx(k, Vector3((x0 + x1) * .5, y + 1.75, 517.6), Vector3(x1 - x0 - 1.4, 1.3, .02), "glass")
+	bx(k, Vector3((x0 + x1) * .5, y + 1.75, 517.6), Vector3(x1 - x0 - 1.4, 1.3, .02), "glass", true)
 	for i in 3:
 		var wx := x0 + 3.0 + i * 4.5
 		label(lit(k), Vector3(wx, y + 2.5, 517.62), ["WINDOW 1  •  REGISTRAR", "WINDOW 2  •  CASHIER", "WINDOW 3  •  RECORDS"][i], .07, 0.0, Color(.92, .9, .8))
@@ -1428,7 +1442,7 @@ func _kitchen(k: int, x0: float, x1: float, z0: float, z1: float) -> void:
 		solid(k, tank, Vector3(.32, .8, .32) if i != 2 else Vector3(.8, .32, .32))
 	for i in 10: bx(k, Vector3(x0 + 1.2 + (i % 5) * .55, y + .25 + (i / 5) * .5, z0 + .5), Vector3(.5, .5, .32), "#d8ccaa", false, Basis(Vector3.UP, rng.randf_range(-.08, .08)))
 	solid(k, Vector3(x0 + 2.3, y + .5, z0 + .5), Vector3(2.7, 1.0, .34))
-	label(lit(k), Vector3(x0 + 2.3, y + 1.3, z0 + .68), "BIGAS", .12, 0.0, Color(.3, .2, .15))
+	label(lit(k), Vector3(x0 + 2.3, y + 1.3, z0 + .68), "RICE", .12, 0.0, Color(.3, .2, .15))
 	stain(lit(k), "pool_big", Vector3((x0 + x1) * .5, y, (z0 + z1) * .5), .3, 2.2, 1.6)
 	hum(lit(k), Vector3((x0 + x1) * .5, y + 2.0, z1 - .5), "res://assets/audio/nichols/drip.ogg", -16.0, 4.0)
 
@@ -1895,7 +1909,7 @@ func _janitor(k: int, x0: float, x1: float, z0: float, z1: float) -> void:
 	bx(k, Vector3(x0 + 2.4, y + .3, z1 - .6), Vector3(1.9, .1, .7), "#3a4a3a", true)
 	bx(k, Vector3(x0 + 2.4, y + .38, z1 - .6), Vector3(1.8, .06, .65), "#6a6a5a")
 	bx(k, Vector3(x1 - .4, y + 1.6, z1 - 2.0), Vector3(.06, .8, .5), "#1a2a50")
-	label(lit(k), Vector3(lx + .4, y + 1.55, 533.58), "AKYAT\n5th flr - mech room\nduct goes to 509\n(gapang, low)\n- B.", .05, PI, Color(.08, .08, .1))
+	label(lit(k), Vector3(lx + .4, y + 1.55, 533.58), "UP\n5th flr - mech room\nduct goes to 509\n(crawl, low)\n- B.", .05, PI, Color(.08, .08, .1))
 	bx(k, Vector3(lx + .4, y + 1.55, 533.6), Vector3(.42, .34, .01), "#ece8dc")
 	drag(lit(k), Vector3(x1 - 1.2, y, z0 + .5), Vector3(lx, y, 532.8), false)
 	stain(lit(k), "pool", Vector3(lx, y, 532.6), 0.0, 1.0, .9)
@@ -1935,7 +1949,7 @@ func _mech_door(k: int, dx: float, wz: float, into: float, south: bool) -> void:
 	# Kicked and shouldered from inside before: dents, a boot print's dust low down.
 	s.piece(body, Vector3(.5, -.62, into * .028), Vector3(.34, .22, .004), "#5a6a5c")
 	var note := Label3D.new()
-	note.text = "DO NOT OPEN\nTHEY'RE IN THE\nHALL - Kuya Boy"
+	note.text = "DO NOT OPEN\nTHEY'RE IN THE\nHALL - Boy"
 	note.pixel_size = .05 / 64
 	note.font_size = 64
 	note.modulate = Color(.1, .08, .08)
@@ -2039,7 +2053,7 @@ func _mech(k: int, x0: float, x1: float, z0: float, z1: float) -> void:
 		rib += 1.2
 	# Its end panel, off and on the floor; a hand-written arrow.
 	bx(k, Vector3(dx1 + .6, y + .03, 531.6), Vector3(.06, 1.2, 1.3), "#8a9096", false, Basis(Vector3.FORWARD, PI * .5) * Basis(Vector3.UP, .3))
-	label(lit(k), Vector3(dx1 - .4, y + .8, DUCT[2] - .07), "<- 509\ngapang lang", .07, 0.0, Color(.08, .08, .1))
+	label(lit(k), Vector3(dx1 - .4, y + .8, DUCT[2] - .07), "<- 509\ncrawl only", .07, 0.0, Color(.08, .08, .1))
 	# 509's end of it: the grille kicked out.
 	bx(k, Vector3(dx0 - .7, y + .03, 531.7), Vector3(1.0, .04, 1.1), "#9aa0a6", false, Basis(Vector3.UP, .5))
 	stain(lit(k), "drag_a", Vector3(26.0, y, 532.95), PI * .5, 1.6, .5, .8)
@@ -2260,8 +2274,9 @@ func _shell() -> void:
 	bx(10, Vector3(28, 2.85, 510.55), Vector3(6.0, .28, .1), "#5a1a20")
 	label(10, Vector3(28, 2.86, 510.49), "PILCST  •  MAIN ENTRANCE", .14, PI, Color(.95, .86, .55), false, 60.0)
 	for x in [25.3, 30.7]: bx(10, Vector3(x, 1.5, 510.7), Vector3(.28, 3.0, .28), "concrete_wall_008|#c8bea2", true)
-	bx(10, Vector3(27.1, 1.35, 514.15), Vector3(1.75, 2.7, .05), "glass", false)
-	bx(10, Vector3(29.9, 1.35, 513.2), Vector3(.05, 2.7, 1.75), "glass", false, Basis(Vector3.UP, .3))
+	# (0.71: the leaf still in its frame and the one swung open are glass a body does not walk through.)
+	bx(10, Vector3(27.1, 1.35, 514.15), Vector3(1.75, 2.7, .05), "glass", true)
+	bx(10, Vector3(29.9, 1.35, 513.2), Vector3(.05, 2.7, 1.75), "glass", true, Basis(Vector3.UP, .3))
 	for x in [26.25, 29.75, 28.0]: bx(10, Vector3(x, 1.4, 514.15), Vector3(.08, 2.8, .1), "#2a2a2a")
 	var canopy_light := Vector3(28, 2.88, 512.3)
 	bx(10, canopy_light, Vector3(1.25, .06, .26), "#cfcfc6")
@@ -2284,11 +2299,11 @@ func _shell() -> void:
 	bx(10, Vector3(14, H + 1.9, 513.9), Vector3(9.0, 2.2, .02), "#e8d8a8", false, Basis(Vector3.FORWARD, .02))
 	bx(10, Vector3(11.2, H + 1.2, 513.88), Vector3(3.0, .9, .02), "#5a1a20")
 	label(10, Vector3(14, H + 2.3, 513.86), "PILCST FOUNDATION WEEK 2026", .32, PI, Color(.45, .08, .1), false, 120.0)
-	label(10, Vector3(14, H + 1.75, 513.86), "17 years of science for every barangay  •  Nov. 14-21", .14, PI, Color(.2, .15, .1), false, 120.0)
+	label(10, Vector3(14, H + 1.75, 513.86), "17 years of science for every district  •  Nov. 14-21", .14, PI, Color(.2, .15, .1), false, 120.0)
 	# Room 501: the lantern in the window, and the bedsheet they hung out of it.
 	var sheet := Vector3(4.0, 4 * H + .2, 513.85)
 	bx(10, sheet, Vector3(2.4, 2.6, .02), "#ece8dc", false, Basis(Vector3.FORWARD, -.03))
-	label(10, sheet + Vector3(0, .2, -.02), "TULONG\n5TH FLOOR\nMAY BUHAY PA", .3, PI, Color(.08, .08, .1), false, 200.0)
+	label(10, sheet + Vector3(0, .2, -.02), "HELP\n5TH FLOOR\nSTILL ALIVE", .3, PI, Color(.08, .08, .1), false, 200.0)
 	omni(10, Vector3(4.0, 4 * H + 1.6, 515.0), Color(1.0, .72, .42), 1.2, 6.0).set_meta("outdoor", true)
 
 ## Glass (some panes gone), the steel grille every school's windows have, blinds part way down here and there, and a
@@ -2372,7 +2387,7 @@ func _yard() -> void:
 	label(r, Vector3(28, 4.06, 499.98), "PROF. IVAN LAWRENCE COLLEGE", .2, PI, Color(.98, .9, .62), false, 80.0)
 	label(r, Vector3(28, 3.8, 499.98), "OF SCIENCE AND TECHNOLOGY  •  BACK GATE", .09, PI, Color(.92, .9, .82), false, 80.0)
 	bx(r, Vector3(32.6, 2.5, 499.98), Vector3(2.3, 1.5, .02), "#e9e6dc", false, Basis(Vector3.FORWARD, .03))
-	label(r, Vector3(32.6, 2.5, 499.96), "MAY TAO DITO\nSURVIVORS INSIDE", .19, PI, Color(.12, .12, .14), false, 60.0)
+	label(r, Vector3(32.6, 2.5, 499.96), "SURVIVORS INSIDE", .19, PI, Color(.12, .12, .14), false, 60.0)
 	# The gate: a steel frame of bars on rollers; it slides west behind the wall when Rommel opens it.
 	gate = StaticBody3D.new()
 	gate.collision_layer = 2
@@ -2439,6 +2454,7 @@ func _yard() -> void:
 	lamps.append([wl, 1.0, 3, 1.9, null])
 	# The flagpole, the flag at half mast and torn; the school service jeepney that tried to get out.
 	cyl(r, Vector3(12, 4.5, 506.5), .05, 9.0, "#b8b8b0", Basis.IDENTITY, 8)
+	solid(r, Vector3(12, 1.5, 506.5), Vector3(.1, 3.0, .1))
 	bx(r, Vector3(12, .3, 506.5), Vector3(1.6, .6, 1.6), "concrete_wall_008|#c8bea2", true)
 	bx(r, Vector3(12.7, 5.6, 506.5), Vector3(1.4, .8, .01), "#2a3a8a", false, Basis(Vector3.UP, .3))
 	bx(r, Vector3(12.7, 5.2, 506.5), Vector3(1.2, .4, .01), "#b8262a", false, Basis(Vector3.UP, .3))
@@ -2456,6 +2472,7 @@ func _yard() -> void:
 	for i in 6: chair(r, Vector3(rng.randf_range(14, 44), 0, rng.randf_range(503, 512)), rng.randf() * TAU, .9)
 	# A sodium lamp on a pole by the guard house, failing.
 	cyl(r, Vector3(37.0, 3.0, 503.0), .07, 6.0, "#4a4a46", Basis.IDENTITY, 8)
+	solid(r, Vector3(37.0, 1.5, 503.0), Vector3(.14, 3.0, .14))
 	bar(r, Vector3(37.0, 5.9, 503.0), Vector3(35.8, 5.9, 503.6), .05, "#4a4a46")
 	bx(r, Vector3(35.7, 5.82, 503.65), Vector3(.5, .12, .25), "#3a3a36")
 	var sodium := omni(r, Vector3(35.7, 5.5, 503.8), Color(1.0, .62, .3), 2.2, 16.0, true)
@@ -2484,7 +2501,7 @@ func _refuge_door(k: int, dx: float, wz: float, into: float, south: bool) -> voi
 	s.piece(body, Vector3(.17, -.06, -into * .03), Vector3(.05, .12, .05), "#b8a878")
 	s.piece(body, Vector3(.49, .39, -into * .035), Vector3(.3, .4, .005), "#ece8dc")
 	var note := Label3D.new()
-	note.text = "MAY TAO DITO\nkatok 3x\nwe have no bites\n- STEM 12-B"
+	note.text = "PEOPLE INSIDE\nknock 3x\nwe have no bites\n- STEM 12-B"
 	note.pixel_size = .045 / 64
 	note.font_size = 64
 	note.modulate = Color(.06, .06, .1)
@@ -2773,7 +2790,9 @@ func _field() -> void:
 	# Football goals, nets torn.
 	for gz in [544.0, 596.0]:
 		var into: float = 1.0 if gz < 570 else -1.0
-		for gx in [16.3, 23.7]: cyl(r, Vector3(gx, 1.2, gz), .06, 2.4, "#d8d6cc", Basis.IDENTITY, 8)
+		for gx in [16.3, 23.7]:
+			cyl(r, Vector3(gx, 1.2, gz), .06, 2.4, "#d8d6cc", Basis.IDENTITY, 8)
+			solid(r, Vector3(gx, 1.2, gz), Vector3(.12, 2.4, .12))
 		bx(r, Vector3(20, 2.42, gz), Vector3(7.5, .1, .1), "#d8d6cc")
 		# The net: strings on a slope back from the bar, torn through in places.
 		for i in 25:
@@ -2783,6 +2802,8 @@ func _field() -> void:
 		for j in 8:
 			var t := (j + .5) / 8.0
 			bx(r, Vector3(20, 2.4 * (1.0 - t), gz - into * 1.4 * t), Vector3(7.4, .012, .012), "#b8b6ae")
+		# (0.71: the net stops a body where it hangs, torn or not.)
+		solid(r, Vector3(20, 1.2, gz - into * .7), Vector3(7.4, sqrt(2.4 * 2.4 + 1.4 * 1.4), .04), Basis(Vector3.RIGHT, atan2(into * 1.4, 2.4)))
 	# The covered court: the slab, its lines, the hoops, the steel roof on its columns, the stage at the north end.
 	var cx0 := 38.0
 	var cx1 := 60.0
@@ -2796,6 +2817,7 @@ func _field() -> void:
 	for hz in [cz0 + 1.4, cz1 - 1.4]:
 		var face: float = 1.0 if hz < cc.z else -1.0
 		cyl(r, Vector3(cc.x, 1.6, hz - face * .9), .09, 3.2, "#2a4a6a", Basis.IDENTITY, 10)
+		solid(r, Vector3(cc.x, 1.6, hz - face * .9), Vector3(.18, 3.2, .18))
 		bx(r, Vector3(cc.x, 3.3, hz), Vector3(1.8, 1.05, .05), "#e8e8e0")
 		cyl(r, Vector3(cc.x, 3.05, hz + face * .3), .23, .02, "#c85020", Basis.IDENTITY, 16)
 	for x in [cx0, cx1]:
@@ -2810,7 +2832,7 @@ func _field() -> void:
 	bx(r, Vector3(cc.x, 3.6, cz1 + 4.35), Vector3(cx1 - cx0 - 4.0, 5.0, .2), "concrete_wall_008|#b8ae94", true)
 	bx(r, Vector3(cc.x, 3.6, cz1 + 4.22), Vector3(12.0, 3.0, .02), "#e8d8a8", false, Basis(Vector3.FORWARD, .02))
 	label(r, Vector3(cc.x, 4.3, cz1 + 4.2), "PILCST INTRAMURALS 2026", .5, PI, Color(.45, .08, .1), false, 90.0)
-	label(r, Vector3(cc.x, 3.5, cz1 + 4.2), "Galing ng Agham, Lakas ng Kabataan  •  Nov. 14-21", .2, PI, Color(.2, .15, .1), false, 90.0)
+	label(r, Vector3(cc.x, 3.5, cz1 + 4.2), "Brilliance of Science, Strength of Youth  •  Nov. 14-21", .2, PI, Color(.2, .15, .1), false, 90.0)
 	# Bleachers on the court's west side, chairs left on them.
 	for i in 4:
 		bx(r, Vector3(cx0 - 1.2 - i * .7, .25 + i * .45, cc.z), Vector3(.7, .5 + i * .9, 18.0), "concrete_wall_008|#a8a090", true)
@@ -2832,6 +2854,7 @@ func _field() -> void:
 	for spec: Array in [[Vector3(2, 0, 543), true], [Vector3(30, 0, 566), false], [Vector3(10, 0, 598), false], [Vector3(36, 0, 598), true]]:
 		var at: Vector3 = spec[0]
 		cyl(r, at + Vector3.UP * 3.5, .08, 7.0, "#4a4a46", Basis.IDENTITY, 8)
+		solid(r, at + Vector3.UP * 1.5, Vector3(.16, 3.0, .16))
 		bx(r, at + Vector3(0, 7.0, .5), Vector3(.5, .14, .9), "#3a3a36")
 		if spec[1]:
 			var l := omni(r, at + Vector3(0, 6.6, .6), Color(1.0, .62, .3), 2.6, 24.0, true)
@@ -2977,6 +3000,7 @@ func _rear_gate() -> void:
 	var street_lamp := _stub_omni(Vector3(g.x - 3.0, 6.0, g.z + 2.0), Color(1.0, .7, .4), 1.6, 16.0, true)
 	_stub_lamps.append([street_lamp, 1.6, 2, .9, null])
 	_stub_cyl(Vector3(g.x - 3.0, 3.2, g.z + 1.6), .08, 6.4, "#4a4a46", Basis.IDENTITY, 8)
+	_stub_solid(Vector3(g.x - 3.0, 1.5, g.z + 1.6), Vector3(.16, 3.0, .16))
 	# The far side of the stub street: freed when Outer Street takes over (`drop_rear_stub`).
 	_stub_solid(Vector3(g.x, 3.0, g.z + 16.0), Vector3(90.0, 6.0, .3))
 	for x in [g.x - 44.0, g.x + 44.0]: _stub_solid(Vector3(x, 3.0, g.z + 8.0), Vector3(.3, 6.0, 16.0))
@@ -3186,6 +3210,13 @@ func _rear_gate_sync(flags: Dictionary, delta: float) -> void:
 	if _rear_body == null: return
 	if _rear_sealed or bool(flags.get("outer_sealed_behind", false)):
 		if not _rear_sealed: seal_rear_gate()
+		return
+	# 0.71: Heavy-arm revived (debug): the gate chained shut again, its leaves back, its collider on.
+	if not bool(flags.get("reargate", false)) and _rear_at > 0.0:
+		_rear_at = 0.0
+		_rear_body.collision_layer = 2
+		if _rear_chain != null: _rear_chain.visible = true
+		for l: Array in _rear_leaves: (l[0] as Node3D).rotation.y = 0.0
 		return
 	if not bool(flags.get("reargate", false)) or _rear_at >= 1.0: return
 	if _rear_at == 0.0:

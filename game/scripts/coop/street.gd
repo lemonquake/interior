@@ -94,6 +94,20 @@ func material(id: String) -> StandardMaterial3D:
 		m.emission_enabled = true
 		m.emission = Color(parts[0])
 		m.emission_energy_multiplier = float(parts[1]) if parts.size() > 1 else 1.6
+	elif base.begins_with("mesh#"):
+		# 0.71: welded wire mesh (an anti-climb screen, a cage, a fence panel): a grid in a small texture, laid on in
+		# world space, 10 cm squares of 8 mm wire, see-through. A seal that stops a body is drawn this way at its
+		# full height, never left a wall of nothing.
+		m.albedo_texture = InteriorBoxKit.mesh_grid()
+		m.albedo_color = Color(base.trim_prefix("mesh"))
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE * 10.0
+		m.metallic = .45
+		m.roughness = .5
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	elif base == "puddle":
 		m.albedo_color = Color(.03, .035, .04, .55)
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -212,7 +226,10 @@ func movable(at: Vector3) -> StaticBody3D:
 	return b
 
 func model(path: String, at: Vector3, yaw_deg := 0.0, scale := 1.0, tilt := Vector3.ZERO) -> Node3D:
-	return InteriorModelKit.place(self, path, at, yaw_deg, scale, "bottom", tilt)
+	var n := InteriorModelKit.place(self, path, at, yaw_deg, scale, "bottom", tilt)
+	# (0.71: a crate, a drum, a chair drawn solid is solid where it is drawn.)
+	InteriorModelKit.fit_if_solid(solid, n, path)
+	return n
 
 ## 0.41: blood on the ground, the project's own liquid decals (`kind`: pool, pool_big, drag_body_a, drag_a,
 ## spatter_floor...), painting only the street's own meshes (layer bit 8), never the people walking over it.
@@ -361,8 +378,8 @@ func lane() -> void:
 	for spec in [[-.9, 5.6, 1.4, .9], [1.4, 12.8, 1.1, .7], [-1.6, 15.4, .8, 1.3]]:
 		can(Vector3(spec[0], .035, spec[1]), .5, .004, "puddle", Basis(Vector3.UP, rng.randf_range(-.6, .6)).scaled(Vector3(spec[2], 1, spec[3])), 20)
 	# Shophouse blocks either side: shutters below, windows and air-conditioners above.
-	var left := [["BIGASAN NI ALING NENA", "#8a2b22"], ["KARINDERYA", "#2c5d3b"], ["TAILORING • ALTERATION", "#2a3f6b"]]
-	var right := [["LECHON MANOK", "#a9411e"], ["E-LOAD DITO", "#1c6b72"], ["WATER REFILLING STATION", "#245d8a"]]
+	var left := [["NENA'S RICE STORE", "#8a2b22"], ["EATERY", "#2c5d3b"], ["TAILORING • ALTERATION", "#2a3f6b"]]
+	var right := [["ROAST CHICKEN", "#a9411e"], ["E-LOAD HERE", "#1c6b72"], ["WATER REFILLING STATION", "#245d8a"]]
 	for side in [-1, 1]:
 		var walls: Array = ["painted_plaster_wall|#d9cfb4", "worn_cracked_plaster|#a8b9a3", "peeling_painted_wall|#c9b7a6"]
 		box(Vector3(side * 6.8, 3.4, 9), Vector3(7.2, 6.8, 16), walls[0 if side < 0 else 2], true)
@@ -402,14 +419,14 @@ func lane() -> void:
 	wire(Vector3(-3.2, 5.2, 12.0), Vector3(3.2, 6.0, 16.5), .7)
 	wire(Vector3(-3.2, 4.9, 3.5), Vector3(-3.2, 5.6, 16.5), .4)
 	# A street-food cart and a tricycle left in the lane: the way through is to one side.
-	# (0.49: the boxes keep people out; rounds strike the models themselves.)
-	InteriorModelKit.shot_proxy(shape(solid, Vector3(1.75, .95, 8.6), Vector3(1.3, 1.9, 2.25)), model("street/food_cart_a", Vector3(1.75, 0, 8.6), 90.0), "wood")
-	InteriorModelKit.shot_proxy(shape(solid, Vector3(-1.85, .8, 13.6), Vector3(1.6, 1.6, 2.4), Basis(Vector3.UP, deg_to_rad(168.0))), model("street/tricycle_b", Vector3(-1.85, 0, 13.6), 168.0))
+	# (0.49: the boxes keep people out; rounds strike the models themselves. 0.71: the boxes fitted to the models.)
+	InteriorModelKit.shot_proxy(null, model("street/food_cart_a", Vector3(1.75, 0, 8.6), 90.0), "wood")
+	InteriorModelKit.shot_proxy(null, model("street/tricycle_b", Vector3(-1.85, 0, 13.6), 168.0))
 	for spec in [["nichols/nh_trashbag", -2.7, 2.3], ["nichols/nh_trashbag", -2.5, 2.9], ["nichols/nh_trashbag", 2.7, 16.4],
 			["nichols/nh_wooden_crate_02", 2.6, 4.6], ["nichols/nh_cardboard_box_01", 2.4, 5.4], ["street/oil_drum", -2.75, 7.6],
 			["nichols/nh_old_tyre", -2.7, 10.2], ["nichols/nh_cardboard_box_01", .3, 5.0], ["nichols/nh_trashbag", -2.2, 16.0]]:
 		model(spec[0], Vector3(spec[1], .03, spec[2]), rng.randf_range(0, 360))
-	sign_at(Vector3(-3.14, 2.15, 6.9), "BAWAL UMIHI DITO", .13, PI / 2, Color(.62, .1, .08), false)
+	sign_at(Vector3(-3.14, 2.15, 6.9), "NO URINATING HERE", .13, PI / 2, Color(.62, .1, .08), false)
 
 ## A ground-floor shop on a lane block: a roll-up shutter (one half up on a lit stall), the box it rolls into and a
 ## painted signboard.
@@ -480,7 +497,7 @@ func road() -> void:
 	wire(Vector3(4.55, 7.72, 18.5), Vector3(3.2, 6.3, 15.5), .3)
 	# A dead jeepney across the left lane, doors open, and a tricycle on its side up the road.
 	InteriorModelKit.shot_proxy(shape(solid, Vector3(-1.45, 1.2, 30.6), Vector3(2.3, 2.4, 6.6), Basis(Vector3.UP, deg_to_rad(12.0))), model("street/jeepney", Vector3(-1.45, 0, 30.6), 12.0))
-	InteriorModelKit.shot_proxy(shape(solid, Vector3(2.0, .55, 42.8), Vector3(1.7, 1.1, 2.3), Basis(Vector3.UP, deg_to_rad(-60.0))), model("street/tricycle_a", Vector3(2.1, .25, 42.8), -60.0, 1.0, Vector3(0, 0, 78)))
+	InteriorModelKit.shot_proxy(null, model("street/tricycle_a", Vector3(2.1, .25, 42.8), -60.0, 1.0, Vector3(0, 0, 78)))
 	# Laundry left on a line between two houses, slippers, a toppled bin, rubbish where the gutter blocked.
 	wire(Vector3(-4.85, 2.7, 28.0), Vector3(-4.85, 2.6, 32.6), .25, "#5c5a52", .01)
 	for k in 5:
@@ -516,8 +533,8 @@ func sari_sari(c: Vector3) -> void:
 	box(c + Vector3(2.4, 1.02, 0), Vector3(.36, .06, 2.6), "dark_wooden_planks")
 	box(c + Vector3(2.32, 2.25, 0), Vector3(.3, .06, 2.7), "rusty_corrugated_iron", false, Basis(Vector3.FORWARD, -.3))
 	box(c + Vector3(2.21, 2.75, 0), Vector3(.05, .5, 2.9), "#c63a2a")
-	sign_at(c + Vector3(2.25, 2.75, 0), "SARI-SARI STORE", .26, PI * .5, Color(1, .95, .8), false)
-	sign_at(c + Vector3(2.26, 1.15, .95), "BAWAL ANG UTANG", .07, PI * .5, Color(.15, .12, .1), false)
+	sign_at(c + Vector3(2.25, 2.75, 0), "GENERAL STORE", .26, PI * .5, Color(1, .95, .8), false)
+	sign_at(c + Vector3(2.26, 1.15, .95), "NO CREDIT", .07, PI * .5, Color(.15, .12, .1), false)
 	# Snack strips still hanging behind the grille.
 	for k in 6:
 		box(c + Vector3(2.15, 2.04, -.9 + k * .35), Vector3(.01, .04, .14), "#d8d8d0")
@@ -542,9 +559,9 @@ func waiting_shed(c: Vector3) -> void:
 		for z in [-1.0, 1.0]: box(c + Vector3(x, 1.25, z), Vector3(.1, 2.5, .1), "#40623f")
 	box(c + Vector3(0, 2.55, 0), Vector3(3.2, .08, 2.6), "corrugated_iron_02", false, Basis(Vector3.FORWARD, -.08))
 	box(c + Vector3(0, .45, .7), Vector3(2.6, .06, .42), "#40623f", true)
-	box(c + Vector3(0, .8, .95), Vector3(2.6, .5, .05), "#40623f")
+	box(c + Vector3(0, .8, .95), Vector3(2.6, .5, .05), "#40623f", true)
 	box(c + Vector3(0, 2.2, -1.32), Vector3(2.8, .36, .04), "#e4dcc3")
-	sign_at(c + Vector3(0, 2.2, -1.35), "HON. KAP. R. MABINI • SALAMAT PO", .1, PI, Color(.15, .2, .45), false)
+	sign_at(c + Vector3(0, 2.2, -1.35), "HON. CAPT. R. MABINI • THANK YOU", .1, PI, Color(.15, .2, .45), false)
 	stain("pool", c + Vector3(1.4, 0, -.5), 1.0, 1.0, .9)
 
 func vulcanizing(c: Vector3) -> void:
@@ -628,12 +645,14 @@ func checkpoint() -> void:
 	kits.erase("#000000")
 	for x in [-.5, 1.1]:
 		can(Vector3(x, .3, 47.3), .12, .6, "#d4572a", Basis.IDENTITY, 8)
+		shape(solid, Vector3(x, .3, 47.3), Vector3(.24, .6, .24))
 		can(Vector3(x, .5, 47.3), .123, .07, "#e8e2d6", Basis.IDENTITY, 8)
 	# A sawhorse barrier pushed aside.
 	var bar := Basis(Vector3.UP, .5)
 	box(Vector3(-2.2, .95, 46.8), Vector3(2.0, .22, .05), "#d8d4c7", false, bar)
 	for k in 4: box(Vector3(-2.2, .95, 46.8) + bar * Vector3(-.75 + k * .5, 0, -.03), Vector3(.22, .22, .01), "#b52d22", false, bar)
 	for x in [-.9, .9]: box(Vector3(-2.2, .45, 46.8) + bar * Vector3(x, 0, 0), Vector3(.06, .9, .5), "#55534c", false, bar)
+	shape(solid, Vector3(-2.2, .53, 46.8), Vector3(2.0, 1.06, .5), bar)
 	sign_at(Vector3(-2.2, 1.35, 46.75), "CHECKPOINT", .2, PI + .5, Color(.9, .88, .8), false)
 	# Brass all over the ground behind the bags, a helmet, an ammo can, a radio still hissing.
 	for k in 60:
@@ -664,7 +683,7 @@ func checkpoint() -> void:
 	for z in [-2.8, .6, 2.4]:
 		for x in [-1.05, 1.05]:
 			can(t * Vector3(x, .48, z), .48, .32, "#1a1a1a", t.basis * Basis(Vector3.FORWARD, PI * .5), 14)
-	InteriorModelKit.shot_proxy(shape(solid, t * Vector3(0, 1.3, -.2), Vector3(2.35, 2.6, 7.3), t.basis), null)
+	InteriorModelKit.shot_proxy(shape(solid, t * Vector3(0, 1.3, 0), Vector3(2.35, 2.6, 7.7), t.basis), null)
 	# What rounds strike of it: cab, bed, canvas, the wheels (0.49).
 	shot_box(t * Vector3(0, 1.45, -2.85), Vector3(2.2, 1.5, 1.7), t.basis)
 	shot_box(t * Vector3(0, .95, -3.72), Vector3(2.2, .55, .12), t.basis)
@@ -694,14 +713,14 @@ func forecourt() -> void:
 	sign_at(p + Vector3(0, 5.5, -.24), "OLIVAR", .32)
 	sign_at(p + Vector3(0, 5.1, -.24), "FAMILY MART", .2, PI, Color(1, .9, .55))
 	box(p + Vector3(0, 4.45, -.21), Vector3(1.7, .38, .02), "glow#c9a646*1.6")
-	var open_sign := sign_at(p + Vector3(0, 4.45, -.24), "BUKAS 24 ORAS", .19, PI, Color(.15, .1, .02), false)
+	var open_sign := sign_at(p + Vector3(0, 4.45, -.24), "OPEN 24 HOURS", .19, PI, Color(.15, .1, .02), false)
 	open_sign.modulate = Color(.12, .08, .02)
 	var pylon_lamp := light(p + Vector3(0, 5.0, -1.0), Color(1.0, .45, .4), 1.1, 6.0)
 	flickers.append([pylon_lamp, 1.1, 3.1, material("glow#9a2020*1.4")])
 	# The ice chest, a gas-cylinder cage, stacked monobloc chairs, a bin.
 	box(Vector3(-6.9, .45, 55.55), Vector3(1.5, .9, .7), "#e6e8e4", true)
 	box(Vector3(-6.9, .91, 55.55), Vector3(1.52, .03, .72), "#2f6c9a")
-	sign_at(Vector3(-6.9, .55, 55.19), "ICE  •  YELO", .16, PI, Color(.15, .35, .7), false)
+	sign_at(Vector3(-6.9, .55, 55.19), "ICE", .16, PI, Color(.15, .35, .7), false)
 	box(Vector3(7.3, .7, 55.4), Vector3(1.2, 1.4, .6), "#202020", true)
 	for k in 7: box(Vector3(6.75 + k * .18, .7, 55.1), Vector3(.025, 1.4, .025), "#7b7d77")
 	for k in 3: model("nichols/nh_propane_tank", Vector3(6.95 + k * .34, .05, 55.45), k * 40.0)
@@ -710,6 +729,7 @@ func forecourt() -> void:
 	model("street/plastic_monobloc_chair_01", Vector3(3.6, .05, 53.2), 33.0)
 	model("street/plastic_monobloc_chair_01", Vector3(-5.6, .05, 53.6), 150.0)
 	can(Vector3(4.15, .45, 55.6), .25, .9, "#33553c", Basis.IDENTITY, 12)
+	shape(solid, Vector3(4.15, .45, 55.6), Vector3(.48, .9, .48))
 	# Side fences between the store and the boundary walls: the service alley behind is shut off.
 	for s in [-1, 1]:
 		var x: float = s * 9.47
@@ -874,7 +894,7 @@ func store() -> void:
 	for i in 3:
 		goods.panel(["lays_classic", "nescafe_3in1", "corn_flakes"][i], Transform3D(Basis(Vector3.UP, PI), S + Vector3(-3.6 - i * 1.53, 1.33, -8.56)), Vector3(.56, .78, .012))
 	box(S + Vector3(4.1, 1.45, -8.56), Vector3(.62, .45, .018), "#e8e1c6")
-	sign_at(S + Vector3(4.1, 1.5, -8.58), "WALANG\nBENTA NG\nSIGARILYO\nSA MENOR", .045, PI, Color(.4, .08, .05), false)
+	sign_at(S + Vector3(4.1, 1.5, -8.58), "NO\nCIGARETTE\nSALES TO\nMINORS", .045, PI, Color(.4, .08, .05), false)
 	# Doors: the left leaf slid open behind the glass, the right one burst (its frame and what is left of the pane).
 	box(S + Vector3(-2.6, 1.55, -8.42), Vector3(1.1, 2.9, .04), "glass")
 	box(S + Vector3(-2.6, 3.0, -8.42), Vector3(1.15, .06, .06), "#8f9890")
@@ -900,7 +920,7 @@ func store() -> void:
 	# The valance along the canopy's edge carries the promise.
 	box(S + Vector3(0, 3.2, -10.26), Vector3(17.3, .32, .04), "#7a1717")
 	box(S + Vector3(0, 3.05, -10.29), Vector3(17.3, .02, .02), "glow#e8b84a*1.1")
-	sign_at(S + Vector3(0, 3.2, -10.3), "Pang-pamilya ang presyo, Garantisado!", .16, PI, Color(1, .88, .5))
+	sign_at(S + Vector3(0, 3.2, -10.3), "Family prices, guaranteed!", .16, PI, Color(1, .88, .5))
 	for x in [-6.0, 0.0, 6.0]:
 		var lamp := light(S + Vector3(x, 3.1, -9.6), Color(.72, .9, .85), 1.5, 7.2)
 		box(S + Vector3(x, 3.28, -9.6), Vector3(1.2, .04, .12), "glow#eef4e6*2.4" if x != -6.0 else "#4b4c48")
@@ -960,6 +980,7 @@ func store() -> void:
 	crack(Vector3(3.0, 1.75, pz - 1.04), 0.0, .45)
 	# Third fridge: door hanging open, its stock out over the floor and run into a sticky pool.
 	box(Vector3(1.5, 1.35, pz - 1.35), Vector3(.02, 1.94, 1.1), "glass#9fdad655", false)
+	shape(solid, Vector3(1.5, 1.35, pz - 1.35), Vector3(.05, 1.94, 1.1))
 	scatter(["gatorade_bottle", "c2_bottle", "minute_maid_bottle", "cobra_bottle", "redbull_can", "monster_can", "coke_can"], Vector3(1.9, 0, pz - 2.0), Vector2(1.3, .9), 34)
 	for spec in [[Vector3(1.6, 0, pz - 1.8), .7, "glass#2a4fa0aa"], [Vector3(2.5, 0, pz - 2.3), .5, "glass#c0901ccc"], [Vector3(-.6, 0, pz - 1.6), .45, "glass#2a120ad8"]]:
 		can(spec[0] + Vector3.UP * .052, spec[1], .004, spec[2], Basis.IDENTITY, 16)
@@ -1073,7 +1094,7 @@ func store() -> void:
 				if rng.randf() < .07: drop("marlboro", ck + Vector3(rng.randf_range(.6, 1.4), .005, rng.randf_range(-1.8, .4)))
 				else: put("marlboro", ck + Vector3(1.53, .79 + level * .3, z + .03), -PI * .5 + rng.randf_range(-.1, .1))
 			z += .062
-	box(ck + Vector3(1.6, 1.25, 1.45), Vector3(.6, .55, .55), "glass#ffd59a44")
+	box(ck + Vector3(1.6, 1.25, 1.45), Vector3(.6, .55, .55), "glass#ffd59a44", true)
 	box(ck + Vector3(1.6, 1.0, 1.45), Vector3(.6, .05, .55), "#4b3a2a")
 	sign_at(ck + Vector3(-.48, .75, 0), "CASHIER", .14, -PI * .5, Color(.9, .85, .7), false)
 	for t in 2:
@@ -1269,11 +1290,13 @@ func back_alley() -> void:
 ## `yaw` turns it (the household one was shoved askew).
 func shelves(c: Vector3, theme: Array, mess: float, yaw := 0.0) -> void:
 	var b := Basis(Vector3.UP, yaw)
-	box(c + Vector3.UP * .85, Vector3(.12, 1.7, 3.3), "#4c5951", true, b)
+	box(c + Vector3.UP * .85, Vector3(.12, 1.7, 3.3), "#4c5951", false, b)
+	# (0.71: the whole gondola stops a body, shelves and stock, not only its spine: a body stood inside the shelves.)
+	shape(solid, c + Vector3.UP * .95, Vector3(1.14, 1.9, 3.3), b)
 	var fits: Array = theme.filter(func(item: String) -> bool: return GOODS.extent(item).y < .36)
 	for level in 4:
 		var y := .22 + level * .43
-		box(c + Vector3.UP * y, Vector3(1.12, .055, 3.3), "#cdc8b0", level == 0, b)
+		box(c + Vector3.UP * y, Vector3(1.12, .055, 3.3), "#cdc8b0", false, b)
 		for side in [-1, 1]:
 			box(c + b * Vector3(side * .55, y + .033, 0), Vector3(.05, .065, 3.29), "#dcad55", false, b)
 			var z := -1.6
@@ -1402,7 +1425,10 @@ func front_shutter() -> void:
 	add_child(shutter)
 	# The box it rolls into and the guide rails down either end.
 	piece(shutter, Vector3(0, SHUTTER_TOP + .1, -.07), Vector3(17.36, .26, .28), "rusty_metal_02")
-	for x in [-8.66, 8.66]: piece(shutter, Vector3(x, SHUTTER_TOP * .5, 0), Vector3(.1, SHUTTER_TOP, .12), "#5b605c")
+	for x in [-8.66, 8.66]:
+		piece(shutter, Vector3(x, SHUTTER_TOP * .5, 0), Vector3(.1, SHUTTER_TOP, .12), "#5b605c")
+		# (0.71: the guide rails are steel down the store's front corners: solid.)
+		shape(solid, S + Vector3(x, SHUTTER_TOP * .5, SHUTTER_Z), Vector3(.1, SHUTTER_TOP, .12))
 	shutter_curtain = piece(shutter, Vector3(0, SHUTTER_TOP - .01, 0), Vector3(17.2, 1.0, .035), "painted_metal_shutter|#9a9c95")
 	shutter_bar = piece(shutter, Vector3(0, SHUTTER_TOP, -.03), Vector3(17.24, .07, .07), "#3c403d")
 	# The hasp at the foot of the middle and the padlock through it (shown once it is locked).

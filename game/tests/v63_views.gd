@@ -110,4 +110,21 @@ func _run() -> void:
 			if str(j[0]) == "lucky": await frames(260)
 			for v: Array in j[1]:
 				await shot(str(v[0]), hp.world(hp.HO + (v[1] as Vector3)), hp.world(hp.HO + (v[2] as Vector3)))
+	if which in ["hospital2"]:
+		# 0.69: the dread layer (hospital-local spots; some flags raised by hand to show a beat played).
+		var jumps2 := [["hosplobby", [["d01_lobby_faller_glass", Vector3(-2, 1.7, 6), Vector3(2.5, 2.4, 11.5)], ["d02_er_curtain", Vector3(15.6, 1.7, 13.2), Vector3(18.2, 1.2, 18.2)], ["d03_back_corridor_gurney", Vector3(5.5, 1.7, 31.5), Vector3(-10, 1.0, 31.5)],
+				["d04_morgue_drawer", Vector3(9.0, 1.7, 32.0), Vector3(6.7, 1.2, 35.0)], ["d05_pharmacy", Vector3(-4.0, 1.7, 32.4), Vector3(-5.5, .9, 35.4)]]],
+			["hosp2f", [["d06_2f_wheelchair", Vector3(-14, 5.9, 23.4), Vector3(4, 5.0, 23)], ["d07_theatre_lamp", Vector3(7.4, 5.9, 26.4), Vector3(10.5, 4.8, 31)], ["d08_ward_a", Vector3(-12.8, 5.9, 25.8), Vector3(-14, 5.0, 31)]]],
+			["hosp3f", [["d09_3f_windows", Vector3(-22.5, 10.1, 24.6), Vector3(0, 9.6, 23)], ["d10_break_room", Vector3(1.0, 10.1, 24.2), Vector3(1.4, 8.8, 32)], ["d11_hatch", Vector3(-5.0, 10.1, 31.5), Vector3(-7, 8.4, 34.8)]]],
+			["lab", [["d12_lab_jars_chair", Vector3(6.0, 10.1, 25.0), Vector3(18.2, 9.2, 29.2)], ["d13_covered_table", Vector3(17.0, 10.0, 26.4), Vector3(20.5, 9.3, 30.4)]]],
+			["hospital", [["d14_outside_tape", Vector3(-4, 1.7, -16), Vector3(-12, 1.0, -5)]]]]
+		for j: Array in jumps2:
+			m.debug_jump(str(j[0]))
+			await settle()
+			var hp = m.hospital
+			if str(j[0]) == "hosplobby":
+				for k in ["hd_er", "hd_gurney", "hd_morgue"]: m.flags[k] = true
+				await frames(240)
+			for v: Array in j[1]:
+				await shot(str(v[0]), hp.world(hp.HO + (v[1] as Vector3)), hp.world(hp.HO + (v[2] as Vector3)))
 	quit(0)

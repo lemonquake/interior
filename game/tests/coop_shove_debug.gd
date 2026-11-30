@@ -50,9 +50,9 @@ func run() -> void:
 	session.team[1].yaw = PI
 
 	# --- the shove
-	var front = m.spawn(m.ground(at + Vector3(0, 0, .95)))
-	var side = m.spawn(m.ground(at + Vector3(.75, 0, .9)))
-	var behind = m.spawn(m.ground(at + Vector3(0, 0, 2.8)))
+	var front = m.spawn_exact(m.ground(at + Vector3(0, 0, .95)))
+	var side = m.spawn_exact(m.ground(at + Vector3(.75, 0, .9)))
+	var behind = m.spawn_exact(m.ground(at + Vector3(0, 0, 2.8)))
 	# Asleep: they stand where they are until something wakes them (the shove wakes the one it meets).
 	for z in [front, side, behind]:
 		z.asleep = true

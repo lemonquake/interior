@@ -12,6 +12,13 @@ sockets scripts/gun.gd reads (grip_r, grip_l, muzzle, eject, rear_sight, front_s
 The orientation comes from the shape (longest side = the bore, second = up; the thin end is the muzzle; the barrel sits
 above the middle), with SPEC overriding what the eye had to correct. `preview` renders a side view with a ruler in
 tenths of the length, muzzle to butt, which is where SPEC's `grip` and `guard` fractions are read from.
+
+0.83 (29 more guns): `preview` also renders <id>_rear.png, the view along the sight line from behind (to vet the
+sights); `islands <out_dir> [ids...]` prints every loose part's box in the weapon frame (to write `cut_boxes`); the
+report adds to process_report.json. More gun_overrides.json keys: drop_objects (object names, before the join),
+pitch (degrees, levels a model saved tilted), cut_boxes, clear_normals (bad custom normals made parts read pale),
+flip_materials, opaque, tex (texture limit, px; default 1024), jpeg (write textures as JPEG q90; resized ones would
+otherwise come out as PNG at two to four times the bytes).
 """
 import bpy, bmesh, json, math, os, sys
 from mathutils import Matrix, Vector
@@ -44,6 +51,40 @@ SPEC = {
     "spartan_s12": {"kind": "long", "length": 1.04, "grip": .64, "guard": .40},
     "tempest_a14": {"kind": "long", "length": 1.01, "grip": .63, "guard": .40},
     "ironside_m37": {"kind": "long", "length": 1.00, "grip": .66, "guard": .42},
+    # 0.83: automatic rifles
+    "harrier_g36": {"kind": "long", "length": .720, "grip": .60, "guard": .32},
+    "clarion_f1": {"kind": "long", "length": .757, "grip": .53, "guard": .28},
+    "warden_acr": {"kind": "long", "length": .880, "grip": .66, "guard": .36},
+    "rampart_416": {"kind": "long", "length": .870, "grip": .63, "guard": .36},
+    "lancer_l58": {"kind": "long", "length": 1.09, "grip": .69, "guard": .40},
+    "kestrel_k12": {"kind": "long", "length": .940, "grip": .67, "guard": .40},
+    "bulwark_g3": {"kind": "long", "length": 1.026, "grip": .66, "guard": .40},
+    "osprey_fnc": {"kind": "long", "length": .997, "grip": .65, "guard": .40},
+    "stormcrow_oc14": {"kind": "long", "length": .610, "grip": .38, "guard": .18},
+    "vulture_vhs2": {"kind": "long", "length": .765, "grip": .49, "guard": .25},
+    # submachine guns
+    "uzi": {"kind": "long", "length": .470, "grip": .62, "guard": .28},
+    "wasp_u45": {"kind": "long", "length": .690, "grip": .55, "guard": .25},
+    "mamba_m10": {"kind": "long", "length": .300, "grip": .66, "guard": .20},
+    "stinger_mp7": {"kind": "long", "length": .640, "grip": .50, "guard": .25},
+    "drummer_t28": {"kind": "long", "length": .850, "grip": .58, "guard": .30},
+    "volkov_pp41": {"kind": "long", "length": .843, "grip": .60, "guard": .35},
+    "scorpio_v61": {"kind": "long", "length": .280, "grip": .85, "guard": .45},
+    "raptor_mpx": {"kind": "long", "length": .700, "grip": .60, "guard": .25},
+    "eisen_mp40": {"kind": "long", "length": .833, "grip": .62, "guard": .32},
+    "jackal_e3": {"kind": "long", "length": .670, "grip": .60, "guard": .25},
+    # shotguns
+    "bruin_sg12": {"kind": "long", "length": 1.00, "grip": .64, "guard": .40},
+    "cyclone_aa12": {"kind": "long", "length": .966, "grip": .64, "guard": .35},
+    "ranger_87": {"kind": "long", "length": 1.00, "grip": .66, "guard": .42},
+    # bolt-action sniper rifles
+    "glacier_awm": {"kind": "long", "length": 1.20, "grip": .68, "guard": .45},
+    "sentinel_m24": {"kind": "long", "length": 1.092, "grip": .70, "guard": .45},
+    "jaeger_k98": {"kind": "long", "length": 1.110, "grip": .70, "guard": .45},
+    # semi-automatic sniper rifles
+    "marshal_m110": {"kind": "long", "length": 1.03, "grip": .67, "guard": .40},
+    "whisper_vss": {"kind": "long", "length": .894, "grip": .63, "guard": .38},
+    "vigil_g28": {"kind": "long", "length": 1.12, "grip": .67, "guard": .40},
 }
 OVERRIDES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gun_overrides.json')
 
@@ -54,9 +95,16 @@ def args():
 def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
-def load(gid):
+def load(gid, over=None):
     clear()
     bpy.ops.import_scene.gltf(filepath=os.path.join(RAW, gid + '.glb'))
+    # 0.83: objects named in `drop_objects` (substrings, lower case) go before the join: a spare magazine, a stand,
+    # loose rounds, a second gun in the scene.
+    drop = [s.lower() for s in (over or {}).get('drop_objects', [])]
+    if drop:
+        for o in list(bpy.context.scene.objects):
+            if o.type == 'MESH' and any(s in o.name.lower() or (o.parent and s in o.parent.name.lower()) for s in drop):
+                bpy.data.objects.remove(o, do_unlink=True)
     meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
     # Bake every transform (and armature pose) into the meshes, then join them.
     for o in meshes:
@@ -175,6 +223,10 @@ def orient(ob, gid, spec, over):
     rot = dst @ src.inverted()
     ob.data.transform(rot.to_4x4())
     ob.data.update()
+    if 'pitch' in over:
+        # 0.83: a model saved tilted (bore not level): turn it about the side axis, degrees, + lifts the muzzle.
+        ob.data.transform(Matrix.Rotation(math.radians(float(over['pitch'])), 4, 'X'))
+        ob.data.update()
     vs = verts(ob)
     ys = [v.y for v in vs]
     s = spec['length'] / (max(ys) - min(ys))
@@ -266,6 +318,90 @@ def cut_below(ob, z):
     bm.to_mesh(ob.data); bm.free(); ob.data.update()
     return len(gone)
 
+def islands_of(bm):
+    bm.verts.ensure_lookup_table()
+    seen = set(); out = []
+    for v in bm.verts:
+        if v.index in seen:
+            continue
+        stack = [v]; group = []; seen.add(v.index)
+        while stack:
+            x = stack.pop(); group.append(x)
+            for e in x.link_edges:
+                o = e.other_vert(x)
+                if o.index not in seen:
+                    seen.add(o.index); stack.append(o)
+        out.append(group)
+    return out
+
+def cut_boxes(ob, boxes):
+    """0.83: deletes loose parts lying wholly inside any box (the weapon frame, metres: a spare magazine or rounds laid
+    beside the gun): [[y0, z0], [y1, z1]], or [[x0, y0, z0], [x1, y1, z1]] to tell parts side by side apart."""
+    bm = bmesh.new(); bm.from_mesh(ob.data)
+    gone = []
+    for group in islands_of(bm):
+        lo = [min(g.co[i] for g in group) for i in range(3)]
+        hi = [max(g.co[i] for g in group) for i in range(3)]
+        for (a, b) in boxes:
+            axes = (1, 2) if len(a) == 2 else (0, 1, 2)
+            if all(a[k] <= lo[ax] and hi[ax] <= b[k] for k, ax in enumerate(axes)):
+                gone += group
+                break
+    bmesh.ops.delete(bm, geom=gone, context='VERTS')
+    bm.to_mesh(ob.data); bm.free(); ob.data.update()
+    return len(gone)
+
+def list_islands(ob, gid, limit=100000):
+    """0.83 `islands` mode: every loose part's box in the weapon frame, lowest first (to write `cut_boxes`)."""
+    bm = bmesh.new(); bm.from_mesh(ob.data)
+    rows = []
+    for group in islands_of(bm):
+        rows.append((min(g.co.z for g in group), max(g.co.z for g in group), min(g.co.y for g in group),
+                     max(g.co.y for g in group), min(g.co.x for g in group), max(g.co.x for g in group), len(group)))
+    bm.free()
+    rows.sort()
+    for r in rows[:limit]:
+        print('ISL', gid, 'z %.3f..%.3f y %.3f..%.3f x %.3f..%.3f verts %d' % r)
+
+def make_opaque(ob, keep=()):
+    """0.83: materials drawn see-through by mistake become opaque (lens materials named in `keep` stay)."""
+    for m in ob.data.materials:
+        if not m or any(k in m.name.lower() for k in keep):
+            continue
+        if hasattr(m, 'surface_render_method'):
+            m.surface_render_method = 'DITHERED'
+        try:
+            m.blend_method = 'OPAQUE'
+        except Exception:
+            pass
+        b = m.node_tree.nodes.get('Principled BSDF') if m.node_tree else None
+        if b:
+            inp = b.inputs['Alpha']
+            for l in list(inp.links):
+                m.node_tree.links.remove(l)
+            inp.default_value = 1.0
+            for name in ('Transmission Weight', 'Transmission'):
+                if name in b.inputs:
+                    b.inputs[name].default_value = 0.0
+
+def flip_faces(ob, mats):
+    """0.83: faces of the named materials turned the right way out (a part saved inside out shows see-through)."""
+    names = [m.name if m else '' for m in ob.data.materials]
+    bm = bmesh.new(); bm.from_mesh(ob.data)
+    faces = [f for f in bm.faces if names[f.material_index] in mats]
+    bmesh.ops.reverse_faces(bm, faces=faces)
+    bm.to_mesh(ob.data); bm.free(); ob.data.update()
+    return len(faces)
+
+def clear_normals(ob):
+    """0.83: drops the model's own custom normals (bad ones make a part read pale and see-through) and shades from
+    the faces."""
+    bpy.context.view_layer.objects.active = ob
+    try:
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    except Exception as e:
+        print('clear_normals', e)
+
 def downsize_images(limit):
     for img in bpy.data.images:
         if img.size[0] > limit or img.size[1] > limit:
@@ -311,19 +447,33 @@ def preview(ob, gid, spec, out_dir):
             bpy.context.active_object.data.materials.append(mat)
     scene.render.filepath = os.path.join(out_dir, gid + '.png')
     bpy.ops.render.render(write_still=True)
+    if spec['kind'] == 'long':
+        # 0.83: the view down the sights from behind (14 cm behind the rear sight socket, on the sight line), for
+        # vetting whether the model has sights a player can use.
+        for o in scene.objects:
+            if o.type == 'MESH' and o is not ob:
+                o.hide_render = True
+        rs = bpy.data.objects.get('rear_sight')
+        sz = rs.location.z if rs else .06
+        scene.render.resolution_x, scene.render.resolution_y = 360, 240
+        cam.data.type = 'PERSP'; cam.data.lens = 50
+        cam.location = (0, (rs.location.y if rs else .02) - .14, sz); cam.rotation_euler = (math.pi / 2, 0, 0)
+        cam.data.clip_start = .01
+        scene.render.filepath = os.path.join(out_dir, gid + '_rear.png')
+        bpy.ops.render.render(write_still=True)
 
 def main():
     a = args()
     mode = a[0]
-    out_dir = os.path.abspath(a[1]) if mode == 'preview' else OUT
-    ids = a[2:] if mode == 'preview' else a[1:]
+    out_dir = os.path.abspath(a[1]) if mode in ('preview', 'islands') else OUT
+    ids = a[2:] if mode in ('preview', 'islands') else a[1:]
     overrides = json.load(open(OVERRIDES_FILE)) if os.path.exists(OVERRIDES_FILE) else {}
     os.makedirs(out_dir, exist_ok=True)
     report = {}
     for gid, spec in SPEC.items():
         if ids and gid not in ids:
             continue
-        ob = load(gid)
+        ob = load(gid, overrides.get(gid, {}))
         culled = cull_islands(ob) if overrides.get(gid, {}).get('cull') else 0
         drop = overrides.get(gid, {}).get('drop_materials', [])
         if drop:
@@ -336,6 +486,17 @@ def main():
         sockets = place(ob, gid, spec, overrides.get(gid, {}))
         if 'cut_below' in overrides.get(gid, {}):
             info['cut'] = cut_below(ob, overrides[gid]['cut_below'])
+        if 'cut_boxes' in overrides.get(gid, {}):
+            info['cut_boxes'] = cut_boxes(ob, overrides[gid]['cut_boxes'])
+        if overrides.get(gid, {}).get('clear_normals'):
+            clear_normals(ob)
+        if overrides.get(gid, {}).get('flip_materials'):
+            info['flipped'] = flip_faces(ob, overrides[gid]['flip_materials'])
+        if overrides.get(gid, {}).get('opaque'):
+            make_opaque(ob, overrides[gid].get('keep_clear', []))
+        if mode == 'islands':
+            list_islands(ob, gid)
+            continue
         add_sockets(ob, sockets)
         info['faces'] = len(ob.data.polygons)
         info['culled'] = culled
@@ -345,9 +506,18 @@ def main():
         if mode == 'preview':
             preview(ob, gid, spec, out_dir)
         else:
-            downsize_images(1024)
+            downsize_images(int(overrides.get(gid, {}).get('tex', 1024)))
+            # 0.83: `jpeg` writes every texture as JPEG (q 90; PNG only where alpha is needed): resized textures
+            # otherwise come out as PNG, two to four times the bytes.
+            jpeg = overrides.get(gid, {}).get('jpeg')
             bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, gid + '.glb'), export_format='GLB', export_yup=True,
-                export_apply=True, export_image_format='AUTO', export_animations=False)
-    json.dump(report, open(os.path.join(out_dir, 'process_report.json'), 'w'), indent=1, default=str)
+                export_apply=True, export_image_format='JPEG' if jpeg else 'AUTO', export_jpeg_quality=90,
+                export_animations=False)
+    # 0.83: runs on a few ids add to the report instead of replacing it.
+    # (an export's report goes beside the downloads, not into the game's assets)
+    rp = os.path.join(out_dir if mode != 'export' else os.path.dirname(RAW), 'process_report.json')
+    old = json.load(open(rp)) if os.path.exists(rp) else {}
+    old.update(report)
+    json.dump(old, open(rp, 'w'), indent=1, default=str)
 
 main()

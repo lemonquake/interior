@@ -100,7 +100,7 @@ func _run() -> void:
 	# A grenade into a co-op crowd: the infected thrown, wounded, torn.
 	player.reset_motion(stand)
 	await frames(2)
-	for i in 6: m.spawn(m.ground(stand + ahead * (9.0 + (i % 2) * 1.2) + Vector3((i - 2.5) * .9, 0, 0)))
+	for i in 6: m.spawn_exact(m.ground(stand + ahead * (9.0 + (i % 2) * 1.2) + Vector3((i - 2.5) * .9, 0, 0)))
 	for k in m.enemies.keys(): m.enemies[k].asleep = true
 	look_at_point(stand + ahead * 9.5 + Vector3.UP * .8)
 	await frames(60)

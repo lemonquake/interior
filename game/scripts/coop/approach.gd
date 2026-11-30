@@ -110,12 +110,12 @@ static func floodwall(s) -> void:
 	s.box(tarp, Vector3(3.4, 1.5, .012), "#ece8de", false, Basis(Vector3.FORWARD, .025))
 	s.box(tarp + Vector3(0, .58, -.004), Vector3(3.4, .3, .012), "#1d3f73", false, Basis(Vector3.FORWARD, .025))
 	s.box(tarp + Vector3(1.55, -.68, -.06), Vector3(.34, .3, .012), "#ece8de", false, Basis(Vector3.RIGHT, .7) * Basis(Vector3.FORWARD, .5))
-	s.sign_at(tarp + Vector3(0, .58, -.012), "BARANGAY 23-C  •  OLD SALMONAN", .17, PI, Color(1, .96, .88), false)
+	s.sign_at(tarp + Vector3(0, .58, -.012), "DISTRICT 23-C  •  OLD SALMONAN", .17, PI, Color(1, .96, .88), false)
 	s.sign_at(tarp + Vector3(0, .05, -.012), "CURFEW\n10:00 PM – 4:00 AM", .26, PI, Color(.62, .08, .07), false)
-	s.sign_at(tarp + Vector3(0, -.5, -.012), "STRICTLY IMPLEMENTED  •  BY ORDER OF THE PUNONG BARANGAY", .07, PI, Color(.12, .12, .14), false)
+	s.sign_at(tarp + Vector3(0, -.5, -.012), "STRICTLY IMPLEMENTED  •  BY ORDER OF THE DISTRICT CAPTAIN", .07, PI, Color(.12, .12, .14), false)
 	for x in [-1.7, 1.7]: s.box(tarp + Vector3(x, .72, -.02), Vector3(.03, .03, .05), "#3b352f")
 	# Stencil from the clean-up drive, half gone.
-	s.sign_at(Vector3(-1.2, G + 1.1, WALL_Z - .02), "BAWAL MAGTAPON\nNG BASURA DITO", .19, PI, Color(.58, .12, .09, .85), false)
+	s.sign_at(Vector3(-1.2, G + 1.1, WALL_Z - .02), "NO DUMPING\nOF GARBAGE HERE", .19, PI, Color(.58, .12, .09, .85), false)
 
 # ---------------------------------------------------------------- the ramp and the landing
 
@@ -139,7 +139,7 @@ static func ramp(s) -> void:
 	# The landing: a solid block flush with the street.
 	s.box(Vector3(.1, (G - .3) * .5, -1.75), Vector3(5.0, -G + .3, 2.3), "rough_concrete|#9d998d", true)
 	s.box(Vector3(.1, -.03, -1.75), Vector3(5.0, .06, 2.3), "concrete_pavement|#a9a597", true)
-	s.sign_at(Vector3(.4, G + 1.45, OUT_Z - .02), "BRGY. EMERGENCY HOTLINE  •  911", .17, PI, Color(.86, .82, .7, .9), false)
+	s.sign_at(Vector3(.4, G + 1.45, OUT_Z - .02), "DISTRICT EMERGENCY HOTLINE  •  911", .17, PI, Color(.86, .82, .7, .9), false)
 	s.box(Vector3(.4, G + 1.45, OUT_Z - .012), Vector3(3.3, .34, .01), "#7a1717")
 	# Galvanised pipe railing on the open side: posts every 1.4 m, two rails; one bay bent out where the guard went
 	# over (DEAD[2] lies below it).

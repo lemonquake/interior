@@ -160,6 +160,8 @@ func _pose(kind: String, afloat: bool) -> Transform3D:
 
 ## Turns everything added into MultiMesh squares under `parent`. Returns how many squares were made.
 func commit(name_prefix := "Trash") -> int:
+	if not "--no-trash-bake" in OS.get_cmdline_user_args():
+		return _commit_baked(name_prefix)
 	var made := 0
 	var mat := material()
 	for key: String in _items:
@@ -191,6 +193,95 @@ func commit(name_prefix := "Trash") -> int:
 		made += 1
 	_items.clear()
 	return made
+
+## 0.72 (phones: a draw is most of a frame's processor time there): each square's pieces baked into one mesh, a draw
+## per square where it was a draw per kind per square (up to twelve; ~100 of the 880 draws from the canal bridge). The
+## same pieces, transforms and colours: each piece's tint and grime ride in its vertices' UV and UV2 (constant over the
+## piece, as the instance data was). Static litter only (none of it moves). `-- --no-trash-bake`: as before.
+func _commit_baked(name_prefix: String) -> int:
+	var squares := {}
+	var order: Array[String] = []
+	for key: String in _items:
+		var cell := key.substr(key.find("|") + 1)
+		if not squares.has(cell):
+			squares[cell] = []
+			order.append(cell)
+		for it: Array in _items[key]:
+			(squares[cell] as Array).append([key.get_slice("|", 0), it[0], it[1]])
+	var made := 0
+	for cell: String in order:
+		var items: Array = squares[cell]
+		var centre := Vector3.ZERO
+		for it: Array in items: centre += (it[1] as Transform3D).origin
+		centre /= float(items.size())
+		var verts := PackedVector3Array()
+		var norms := PackedVector3Array()
+		var cols := PackedColorArray()
+		var uv := PackedVector2Array()
+		var uv2 := PackedVector2Array()
+		for it: Array in items:
+			var arrays := _arrays(it[0])
+			var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var xf: Transform3D = it[1]
+			xf.origin -= centre
+			var tint: Color = it[2]
+			# (Whole arrays at a time: no per-vertex script work, a phone builds this at start-up. The normals are
+			# turned with the transform's inverse transpose; the renderer normalises them.)
+			verts.append_array(xf * v)
+			norms.append_array(Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO) * (arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+			cols.append_array(arrays[Mesh.ARRAY_COLOR] as PackedColorArray)
+			var a := PackedVector2Array()
+			a.resize(v.size())
+			a.fill(Vector2(tint.r, tint.g))
+			uv.append_array(a)
+			a.fill(Vector2(tint.b, tint.a))
+			uv2.append_array(a)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = norms
+		arrays[Mesh.ARRAY_COLOR] = cols
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mi := MeshInstance3D.new()
+		mi.position = centre
+		mi.name = name_prefix + " " + cell.replace("|", " ")
+		mi.mesh = am
+		mi.material_override = baked_material()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mi.visibility_range_end = visibility_end
+		mi.layers = layers
+		parent.add_child(mi)
+		made += 1
+	_items.clear()
+	return made
+
+static var _baked_material: ShaderMaterial
+static var _kind_arrays := {}
+static func _arrays(kind: String) -> Array:
+	if not _kind_arrays.has(kind): _kind_arrays[kind] = mesh(kind).surface_get_arrays(0)
+	return _kind_arrays[kind]
+
+## The instanced material's look, the instance's tint and grime read from UV (r, g) and UV2 (b, grime).
+static func baked_material() -> ShaderMaterial:
+	if _baked_material == null:
+		var shader := Shader.new()
+		shader.code = """shader_type spatial;
+render_mode cull_disabled, specular_schlick_ggx;
+void fragment() {
+	vec4 tint = vec4(UV, UV2);
+	vec3 c = mix(COLOR.rgb, tint.rgb, COLOR.a);
+	ALBEDO = c * (1.0 - tint.a * .6) + vec3(.035, .03, .02) * tint.a;
+	ROUGHNESS = .42 + tint.a * .4;
+	SPECULAR = .45;
+}
+"""
+		_baked_material = ShaderMaterial.new()
+		_baked_material.shader = shader
+	return _baked_material
 
 static func material() -> ShaderMaterial:
 	if _material == null:

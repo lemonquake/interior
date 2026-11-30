@@ -40,7 +40,7 @@ func photo(label: String, at: Vector3, aim: Vector3, hud := false, eye := -1.0) 
 	print("photo ",label)
 
 func student(at: Vector3, yaw: float, clip: String) -> void:
-	var z = m.spawn(m.ground(m.Street.ORIGIN+at),true,true)
+	var z = m.spawn_exact(m.ground(m.Street.ORIGIN+at),true,true)
 	if z==null: return
 	z.rotation.y = yaw
 	z.pose(clip)
@@ -123,9 +123,9 @@ func run() -> void:
 	main.story.flashlight.set_on(false)
 	await photo("fire_escape_out",Vector3(60.5,0,516.5),Vector3(57,H+1.5,525))
 	if "--lit" in args: main.story.flashlight.set_on(true)
-	var teacher = m.spawn(m.ground(m.Street.ORIGIN+Vector3(30,3*H,523.6)),true,false,m.TEACHER_FIRST+3)
+	var teacher = m.spawn_exact(m.ground(m.Street.ORIGIN+Vector3(30,3*H,523.6)),true,false,m.TEACHER_FIRST+3)
 	if teacher!=null: teacher.rotation.y = -PI*.5
-	var janitor = m.spawn(m.ground(m.Street.ORIGIN+Vector3(33,3*H,523.2)),true,false,m.JANITOR_FIRST+1)
+	var janitor = m.spawn_exact(m.ground(m.Street.ORIGIN+Vector3(33,3*H,523.2)),true,false,m.JANITOR_FIRST+1)
 	if janitor!=null: janitor.rotation.y = -PI*.5
 	await photo("corridor4_staff",Vector3(24,3*H,523.5),Vector3(40,3*H+1.3,523.5))
 	await photo("janitor_room",Vector3(37.8,3*H,527.6),Vector3(36,3*H+2.0,533.6))
@@ -137,9 +137,9 @@ func run() -> void:
 	# A class still standing at its armchairs, facing the board; their teacher at the front.
 	for row in 3:
 		for col in 3:
-			var st = m.spawn(m.ground(m.Street.ORIGIN+Vector3(19.5+row*1.6,4*H,527.6+col*1.7)),true,false,m.STUDENT_FIRST+(row*3+col)%10)
+			var st = m.spawn_exact(m.ground(m.Street.ORIGIN+Vector3(19.5+row*1.6,4*H,527.6+col*1.7)),true,false,m.STUDENT_FIRST+(row*3+col)%10)
 			if st!=null: st.rotation.y = PI*.5
-	var t2 = m.spawn(m.ground(m.Street.ORIGIN+Vector3(17.1,4*H,529.4)),true,false,m.TEACHER_FIRST+1)
+	var t2 = m.spawn_exact(m.ground(m.Street.ORIGIN+Vector3(17.1,4*H,529.4)),true,false,m.TEACHER_FIRST+1)
 	if t2!=null: t2.rotation.y = -PI*.5
 	await photo("class_session",Vector3(23.2,4*H,526.2),Vector3(17,4*H+1.2,530.0))
 	# A door giving.
@@ -152,7 +152,7 @@ func run() -> void:
 		m.flags.pound = 0
 		m.flags.broke = 1<<d
 		for at: Vector3 in m.school.behind(d,3):
-			var z = m.spawn(m.ground(at),true,true)
+			var z = m.spawn_exact(m.ground(at),true,true)
 			if z!=null:
 				z.rotation.y = PI
 				z.pose("run_hurt")

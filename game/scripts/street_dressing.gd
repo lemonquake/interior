@@ -58,7 +58,10 @@ func _place(path: String, at: Vector3, yaw: float, scale: float, slide := Vector
 		n._no_trunk.append(foot.grow(.4))
 		if collide:
 			# (0.49: rounds strike the model as drawn, not its walking box.)
-			InteriorModelKit.shot_proxy(InteriorModelKit.add_box_collider(n.solids, node, Vector3(.04, 0, .04), String(node.name) + " collider"), node)
+			# (0.71: fitted to the model as it stands; the axis-aligned box of a turned cart stood out past it.)
+			var walking := InteriorModelKit.fit_box(n.solids, node, .04)
+			walking.name = (String(node.name) + " collider").validate_node_name()
+			InteriorModelKit.shot_proxy(walking, node)
 		node.set_meta("fade", 120.0)
 		return node
 	push_warning("Street dressing: no room for " + path + " near " + str(at))

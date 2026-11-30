@@ -1,0 +1,352 @@
+[
+ {
+  "id": "pants_cargo",
+  "slot": "lower",
+  "name": "Cargo Pants",
+  "bones": [
+   "foot.L",
+   "foot.R",
+   "hips",
+   "shin.L",
+   "shin.R",
+   "spine",
+   "thigh.L",
+   "thigh.R"
+  ],
+  "tris": 2825,
+  "file": "res://assets/characters/gear/gear_pants_cargo.glb"
+ },
+ {
+  "id": "jeans_black",
+  "slot": "lower",
+  "name": "Black Jeans",
+  "bones": [
+   "foot.L",
+   "foot.R",
+   "hips",
+   "shin.L",
+   "shin.R",
+   "spine",
+   "thigh.L",
+   "thigh.R"
+  ],
+  "tris": 1997,
+  "file": "res://assets/characters/gear/gear_jeans_black.glb"
+ },
+ {
+  "id": "pants_tactical",
+  "slot": "lower",
+  "name": "Tactical Pants",
+  "bones": [
+   "foot.L",
+   "foot.R",
+   "hips",
+   "shin.L",
+   "shin.R",
+   "spine",
+   "thigh.L",
+   "thigh.R"
+  ],
+  "tris": 3513,
+  "file": "res://assets/characters/gear/gear_pants_tactical.glb"
+ },
+ {
+  "id": "boots_combat",
+  "slot": "feet",
+  "name": "Combat Boots",
+  "covers_below": 0.245,
+  "bones": [
+   "foot.L",
+   "foot.R",
+   "shin.L",
+   "shin.R",
+   "toe.L",
+   "toe.R"
+  ],
+  "tris": 2932,
+  "file": "res://assets/characters/gear/gear_boots_combat.glb"
+ },
+ {
+  "id": "boots_work",
+  "slot": "feet",
+  "name": "Work Boots",
+  "covers_below": 0.195,
+  "bones": [
+   "foot.L",
+   "foot.R",
+   "shin.L",
+   "shin.R",
+   "toe.L",
+   "toe.R"
+  ],
+  "tris": 2546,
+  "file": "res://assets/characters/gear/gear_boots_work.glb"
+ },
+ {
+  "id": "sneakers_high",
+  "slot": "feet",
+  "name": "High-Top Sneakers",
+  "covers_below": 0.15,
+  "bones": [
+   "foot.L",
+   "foot.R",
+   "shin.L",
+   "shin.R",
+   "toe.L",
+   "toe.R"
+  ],
+  "tris": 2026,
+  "file": "res://assets/characters/gear/gear_sneakers_high.glb"
+ },
+ {
+  "id": "boots_rubber",
+  "slot": "feet",
+  "name": "Rubber Boots",
+  "covers_below": 0.4,
+  "bones": [
+   "foot.L",
+   "foot.R",
+   "shin.L",
+   "shin.R",
+   "thigh.L",
+   "thigh.R",
+   "toe.L",
+   "toe.R"
+  ],
+  "tris": 2626,
+  "file": "res://assets/characters/gear/gear_boots_rubber.glb"
+ },
+ {
+  "id": "legguard_riot",
+  "slot": "lower",
+  "name": "Riot Leg Guards",
+  "bones": [
+   "shin.L",
+   "shin.R",
+   "thigh.L",
+   "thigh.R"
+  ],
+  "tris": 5620,
+  "file": "res://assets/characters/gear/gear_legguard_riot.glb"
+ },
+ {
+  "id": "jacket_hooded",
+  "slot": "body",
+  "name": "Hooded Jacket",
+  "bones": [
+   "chest",
+   "forearm.L",
+   "forearm.R",
+   "hand.L",
+   "hand.R",
+   "head",
+   "hips",
+   "neck",
+   "shoulder.L",
+   "shoulder.R",
+   "spine",
+   "thigh.L",
+   "thigh.R",
+   "upper_arm.L",
+   "upper_arm.R"
+  ],
+  "tris": 5055,
+  "file": "res://assets/characters/gear/gear_jacket_hooded.glb"
+ },
+ {
+  "id": "jacket_leather",
+  "slot": "body",
+  "name": "Leather Jacket",
+  "bones": [
+   "chest",
+   "forearm.L",
+   "forearm.R",
+   "hand.L",
+   "hand.R",
+   "head",
+   "hips",
+   "neck",
+   "shoulder.L",
+   "shoulder.R",
+   "spine",
+   "thigh.L",
+   "thigh.R",
+   "upper_arm.L",
+   "upper_arm.R"
+  ],
+  "tris": 4341,
+  "file": "res://assets/characters/gear/gear_jacket_leather.glb"
+ },
+ {
+  "id": "jacket_field",
+  "slot": "body",
+  "name": "Field Jacket",
+  "bones": [
+   "chest",
+   "forearm.L",
+   "forearm.R",
+   "hand.L",
+   "hand.R",
+   "head",
+   "hips",
+   "neck",
+   "shoulder.L",
+   "shoulder.R",
+   "spine",
+   "thigh.L",
+   "thigh.R",
+   "upper_arm.L",
+   "upper_arm.R"
+  ],
+  "tris": 4886,
+  "file": "res://assets/characters/gear/gear_jacket_field.glb"
+ },
+ {
+  "id": "vest_plate",
+  "slot": "body",
+  "name": "Plate Carrier",
+  "bones": [
+   "chest",
+   "hips",
+   "shoulder.L",
+   "shoulder.R",
+   "spine"
+  ],
+  "tris": 2028,
+  "file": "res://assets/characters/gear/gear_vest_plate.glb"
+ },
+ {
+  "id": "armor_riot_chest",
+  "slot": "body",
+  "name": "Riot Chest Guard",
+  "bones": [
+   "chest",
+   "hips",
+   "shoulder.L",
+   "shoulder.R",
+   "spine"
+  ],
+  "tris": 2432,
+  "file": "res://assets/characters/gear/gear_armor_riot_chest.glb"
+ },
+ {
+  "id": "pauldron_leather",
+  "slot": "shoulder",
+  "name": "Leather Shoulder Guards",
+  "bones": [
+   "shoulder.L",
+   "shoulder.R",
+   "upper_arm.L",
+   "upper_arm.R"
+  ],
+  "tris": 1792,
+  "file": "res://assets/characters/gear/gear_pauldron_leather.glb"
+ },
+ {
+  "id": "pauldron_riot",
+  "slot": "shoulder",
+  "name": "Riot Shoulder Guards",
+  "bones": [
+   "shoulder.L",
+   "shoulder.R",
+   "upper_arm.L",
+   "upper_arm.R"
+  ],
+  "tris": 2892,
+  "file": "res://assets/characters/gear/gear_pauldron_riot.glb"
+ },
+ {
+  "id": "pauldron_tactical",
+  "slot": "shoulder",
+  "name": "Tactical Shoulder Armor",
+  "bones": [
+   "shoulder.L",
+   "shoulder.R",
+   "upper_arm.L",
+   "upper_arm.R"
+  ],
+  "tris": 1880,
+  "file": "res://assets/characters/gear/gear_pauldron_tactical.glb"
+ },
+ {
+  "id": "pauldron_scrap",
+  "slot": "shoulder",
+  "name": "Scrap Metal Shoulder Plates",
+  "bones": [
+   "shoulder.L",
+   "shoulder.R",
+   "upper_arm.L",
+   "upper_arm.R"
+  ],
+  "tris": 3272,
+  "file": "res://assets/characters/gear/gear_pauldron_scrap.glb"
+ },
+ {
+  "id": "cap_baseball",
+  "slot": "head",
+  "name": "Baseball Cap",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 1736,
+  "file": "res://assets/characters/gear/gear_cap_baseball.glb"
+ },
+ {
+  "id": "beanie",
+  "slot": "head",
+  "name": "Knit Beanie",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2160,
+  "file": "res://assets/characters/gear/gear_beanie.glb"
+ },
+ {
+  "id": "hardhat",
+  "slot": "head",
+  "name": "Hard Hat",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2556,
+  "file": "res://assets/characters/gear/gear_hardhat.glb"
+ },
+ {
+  "id": "helmet_tactical",
+  "slot": "head",
+  "name": "Tactical Helmet",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2312,
+  "file": "res://assets/characters/gear/gear_helmet_tactical.glb"
+ },
+ {
+  "id": "helmet_riot",
+  "slot": "head",
+  "name": "Riot Helmet",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2680,
+  "file": "res://assets/characters/gear/gear_helmet_riot.glb"
+ },
+ {
+  "id": "backpack",
+  "slot": "back",
+  "name": "Backpack",
+  "bones": [
+   "chest",
+   "shoulder.L",
+   "shoulder.R",
+   "spine"
+  ],
+  "tris": 692,
+  "file": "res://assets/characters/gear/gear_backpack.glb"
+ }
+]

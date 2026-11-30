@@ -48,6 +48,13 @@ var _bang: AudioStream
 var _far: AudioStream
 var _effects: Array = []
 var _cool := 0.0
+## 0.80 (the debug menu: Weapons > Infinite grenades): a pin pulled takes nothing from the count, and there is always
+## one to pull.
+var infinite := false:
+	set(v):
+		infinite = v
+		if v and count < 1: count = 1
+		if main != null: _hud()
 
 func setup(main_node: Node) -> void:
 	main = main_node
@@ -66,6 +73,7 @@ func setup(main_node: Node) -> void:
 
 func give(amount: int) -> void:
 	count = clampi(count + amount, 0, 20)
+	if infinite and count < 1: count = 1
 	_hud()
 
 # ---------------------------------------------------------------- the throw
@@ -78,13 +86,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _pull_pin() -> void:
+	if infinite and count < 1: count = 1
 	if cooking or count <= 0 or _cool > 0.0 or player.downed:
 		if count <= 0 and main.story != null and main.story.has_method("notify"):
 			main.story.notify("No grenades")
 		return
 	cooking = true
 	cook_time = 0.0
-	count -= 1
+	if not infinite: count -= 1
 	_click(player.camera.global_position, -6.0, 1.4)
 	_hud()
 

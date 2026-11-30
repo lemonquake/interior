@@ -87,6 +87,12 @@ func run() -> void:
 			while z < float(spec[3]):
 				var at := o + Vector3(x, 1.0, z)
 				var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * 2.0, 2))
+				# (0.71: a barrel, a pole or a parked tricycle stands on the floor and is solid now: look under it.)
+				var tries := 0
+				while not hit.is_empty() and (hit.position as Vector3).y > o.y + .1 and tries < 4:
+					var below: Vector3 = (hit.position as Vector3) + Vector3.DOWN * .02
+					hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(below, at + Vector3.DOWN * 2.0, 2))
+					tries += 1
 				if hit.is_empty() or absf(hit.position.y - o.y) > .1: holes += 1
 				z += 2.0
 			x += 2.0

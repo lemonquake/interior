@@ -1020,6 +1020,85 @@ VARIANTS = [
          shoes=dict(style="boot", color=(0.05, 0.06, 0.05)),
          gear=dict(apron=dict(color=(0.06, 0.06, 0.065), blood=1.2),
                    face_mask=dict(color=(0.56, 0.70, 0.74), blood=0.6, hanging=True))),
+
+    # ---------------- 0.74: the runners (indices 87..91) ----------------
+    # The people of a too-quiet indoor complex of carpeted rooms, a pool and offices. Unlike every infected before
+    # them: thin and long-faced, drained near-white with a faint cold blue-green cast, dark sunken sockets round pale
+    # pinprick eyes; clothes old and faded but clean, only a little dried blood at the mouth and hands.
+
+    # 87. Bellhop - short oxblood jacket, two rows of brass buttons, brass piping, black trousers, no cap
+    dict(name="rip_bellhop", sex="m", seed=1701,
+         shapes={"build": -0.50, "cheeks": -0.55, "muscle": -0.35, "chin_long": 0.25, "eyes_pop": 0.20},
+         tone=(0.92, 0.96, 0.96), hair="side_part", hair_col=(0.03, 0.026, 0.024), hair_grime=0.10,
+         horror=dict(decay="pallid", eye_style="pinprick", face_gore="dried", veins=0.32, mouth_blood=0.55,
+                     hand_blood=0.35, hand_col=DRIED, skin_dirt=0.06, foot_dirt=0.25, wounds=0),
+         top=dict(kind="hoodie", sleeve=0.69, hem=1.0, neck_z=1.47, color=(0.34, 0.07, 0.08), pattern="bellhop",
+                  trim=(0.50, 0.40, 0.17), trim_z=1.445, trim_neck=0.125, trim_cuff=0.016, trim_hem=0.012, faded=0.30, dirt=0.25,
+                  blood=0.12),
+         bottom=dict(kind="pants", color=(0.05, 0.05, 0.055), faded=0.20, dirt=0.30, blood=0.05),
+         shoes=dict(style="dress", color=(0.04, 0.035, 0.032), dirt=0.30)),
+
+    # 88. Housekeeper - grey-beige short-sleeved dress with a white collar and cuffs, white bib apron, hair in a bun
+    dict(name="rip_housekeeper", sex="f", seed=1709,
+         shapes={"female": 1.0, "build": -0.45, "cheeks": -0.50, "muscle": -0.25, "chin_long": 0.15},
+         tone=(0.92, 0.96, 0.96), hair="high_bun", hair_col=(0.035, 0.03, 0.027), grey_mix=0.15, hair_grime=0.10,
+         horror=dict(decay="pallid", eye_style="pinprick", face_gore="dried", veins=0.30, mouth_blood=0.50,
+                     hand_blood=0.30, hand_col=DRIED, skin_dirt=0.06, foot_dirt=0.25, wounds=0),
+         top=dict(kind="shirt", sleeve=0.34, hem=1.0, color=(0.56, 0.54, 0.49), pattern="button_placket",
+                  trim=(0.86, 0.86, 0.83), trim_neck=0.118, trim_cuff=0.020, faded=0.25, dirt=0.25, blood=0.10),
+         skirt=dict(z0=0.44, flare=0.04, fit=True, color=(0.56, 0.54, 0.49), faded=0.25, dirt=0.25, blood=0.08),
+         shoes=dict(style="dress", color=(0.05, 0.045, 0.04), dirt=0.30),
+         gear=dict(apron=dict(conform=True, z_bot=0.52, tie_pad=0.036, color=(0.86, 0.86, 0.82), faded=0.15,
+                              dirt=0.30, blood=0.15))),
+
+    # 89. Lifeguard - red swim shorts, a faded white tank top, barefoot
+    dict(name="rip_lifeguard", sex="m", seed=1721,
+         shapes={"build": -0.40, "cheeks": -0.50, "muscle": -0.10, "jaw_wide": 0.15, "ears_out": 0.20},
+         tone=(0.92, 0.96, 0.96), hair="curtain_part", hair_col=(0.09, 0.065, 0.045), hair_grime=0.10,
+         horror=dict(decay="pallid", eye_style="pinprick", face_gore="dried", veins=0.34, mouth_blood=0.60,
+                     hand_blood=0.35, hand_col=DRIED, skin_dirt=0.05, foot_dirt=0.25, wounds=0),
+         top=dict(kind="sando", hem=0.93, thick=0.016, cover_z=1.35, scoop=(1.415, 0.072), color=(0.80, 0.75, 0.62), faded=0.30, dirt=0.25, blood=0.08),
+         bottom=dict(kind="shorts", z0=0.58, top_z=0.93, loose=0.012, color=(0.66, 0.10, 0.08), faded=0.30, dirt=0.20,
+                     blood=0.05)),
+
+    # 90. Clerk - beige office blouse, brown knee-length skirt, dark sheer stockings, flat shoes, bob
+    dict(name="rip_clerk", sex="f", seed=1733,
+         shapes={"female": 1.0, "build": -0.50, "cheeks": -0.45, "muscle": -0.25, "eyes_pop": 0.15},
+         tone=(0.92, 0.96, 0.96), hair="chin_bob", hair_col=(0.03, 0.026, 0.024), hair_grime=0.10,
+         horror=dict(decay="pallid", eye_style="pinprick", face_gore="dried", veins=0.30, mouth_blood=0.50,
+                     hand_blood=0.40, hand_col=DRIED, skin_dirt=0.05, foot_dirt=0.25, wounds=0,
+                     stockings=(0.10, 0.075, 0.065)),
+         top=dict(kind="shirt", sleeve=0.66, hem=1.0, color=(0.80, 0.73, 0.60), pattern="button_placket",
+                  faded=0.25, dirt=0.20, blood=0.10),
+         skirt=dict(z0=0.47, flare=0.03, fit=True, color=(0.30, 0.20, 0.13), faded=0.20, dirt=0.25, blood=0.06),
+         shoes=dict(style="dress", color=(0.09, 0.06, 0.045), dirt=0.30)),
+
+    # 91. Sleeper - striped pale-blue pyjamas, barefoot, bed-flattened hair
+    dict(name="rip_sleeper", sex="m", seed=1747,
+         shapes={"build": -0.55, "cheeks": -0.60, "muscle": -0.40, "nose_long": 0.25, "eyes_pop": 0.25},
+         tone=(0.92, 0.96, 0.96), hair="wavy_shag", hair_col=(0.035, 0.03, 0.027), grey_mix=0.10, hair_grime=0.10,
+         horror=dict(decay="pallid", eye_style="pinprick", face_gore="dried", veins=0.34, mouth_blood=0.70,
+                     hand_blood=0.35, hand_col=DRIED, skin_dirt=0.05, foot_dirt=0.30, wounds=0),
+         top=dict(kind="shirt", sleeve=0.69, hem=0.92, color=(0.66, 0.74, 0.84), color2=(0.34, 0.44, 0.62),
+                  pattern="pyjama", faded=0.25, dirt=0.20, blood=0.12),
+         bottom=dict(kind="pants", z0=0.13, top_z=0.92, loose=0.010, color=(0.66, 0.74, 0.84), color2=(0.34, 0.44, 0.62),
+                     pattern="pyjama", trousers=True, faded=0.25, dirt=0.25, blood=0.05)),
+
+    # ---------------- 0.75: the Berserker (index 92) ----------------
+    # 92. Berserker - one of the Rip Room's people gone feral: on all fours, leaping, clinging to the walls. The same
+    # drained skin, but gaunter and long-faced, long matted hair; a faded stained white sando torn at the hem, dark
+    # grey trousers gone pale at the knees (the denim knee fade), barefoot; palms, fingers and feet black with grime
+    # from the floors, the mouth heavy with blood. (Clips: berserker_clips.py, build_berserker.py.)
+    dict(name="rip_berserker", sex="m", seed=1759,
+         shapes={"build": -0.85, "cheeks": -0.85, "muscle": -0.75, "chin_long": 0.60, "nose_long": 0.25,
+                 "eyes_pop": 0.30},
+         tone=(0.92, 0.96, 0.96), hair="long_disheveled", hair_col=(0.03, 0.026, 0.024), hair_grime=0.55,
+         horror=dict(decay="pallid", eye_style="pinprick", face_gore="chin_drip", veins=0.40, mouth_blood=1.6,
+                     hand_blood=1.0, hand_col=DRIED, skin_dirt=0.55, foot_dirt=1.0, wounds=0),
+         top=dict(kind="sando", hem=0.95, ragged=True, thick=0.016, cover_z=1.35, scoop=(1.415, 0.072),
+                  color=(0.84, 0.82, 0.76), faded=0.35, dirt=0.80, blood=0.55),
+         bottom=dict(kind="pants", top_z=0.95, color=(0.16, 0.16, 0.17), pattern="denim", faded=0.20, dirt=0.90,
+                     blood=0.10)),
 ]
 
 
@@ -1094,7 +1173,7 @@ def paint_skin(p, base, v):
     vein_str = float(horror.get("veins", 0.95))
 
     lum = base @ np.array((0.3, 0.59, 0.11), np.float32)
-    desat = 0.65 if decay in ("morgue", "gaunt", "ashen") else 0.55
+    desat = 0.65 if decay in ("morgue", "gaunt", "ashen", "pallid") else 0.55
     c = (base + (lum[:, None] - base) * desat) * np.asarray(v["tone"], np.float32)
 
     # Decay-specific subcutaneous discoloration & mottling.
@@ -1118,6 +1197,15 @@ def paint_skin(p, base, v):
         c = mix(c, c * np.array((0.62, 0.58, 0.72), np.float32), livor * 0.75)
         cheek_h = smooth(0.055, 0.015, np.abs(np.abs(p[:, 0]) - 0.052)) * smooth(0.04, 0.01, np.abs(p[:, 2] - 1.615)) * (p[:, 1] < -0.05)
         c *= (1.0 - 0.45 * cheek_h)[:, None]
+    elif decay == "pallid":
+        # 0.74 runners: drained to a near-white grey with a faint cold blue-green cast; only the hollows (cheeks,
+        # temples) stay dark.
+        pale = np.array((0.79, 0.85, 0.84), np.float32) * (0.80 + 0.30 * lum[:, None])
+        c = mix(c, pale, 0.74)
+        c = mix(c, c * np.array((0.84, 0.94, 0.95), np.float32), livor * 0.55)
+        cheek_h = smooth(0.055, 0.015, np.abs(np.abs(p[:, 0]) - 0.052)) * smooth(0.04, 0.01, np.abs(p[:, 2] - 1.615)) * (p[:, 1] < -0.05)
+        temple = smooth(0.03, 0.008, np.abs(np.abs(p[:, 0]) - 0.072)) * smooth(0.035, 0.01, np.abs(p[:, 2] - 1.665)) * (p[:, 1] < -0.02)
+        c *= (1.0 - 0.40 * cheek_h - 0.25 * temple)[:, None]
     else:  # ashen / bloated
         c = mix(c, c * np.array((0.70, 0.58, 0.82), np.float32), livor * 0.72)
 
@@ -1135,6 +1223,13 @@ def paint_skin(p, base, v):
     for idx_e, eye in enumerate(v["eyes"]):
         d = np.linalg.norm(p - eye, axis=1)
         # Deep dark sunken orbital bruising around every zombie eye.
+        if eye_style == "pinprick":
+            # 0.74 runners: wide, cold grey-dark sunken sockets round a pale eye with a pinprick pupil.
+            c *= (0.16 + 0.84 * smooth(0.012, 0.050, d))[:, None]
+            c = mix(c, (0.08, 0.09, 0.11), smooth(0.042, 0.016, d) * 0.60)
+            c = mix(c, (0.70, 0.74, 0.74), smooth(0.0098, 0.0072, d))
+            c = mix(c, (0.02, 0.02, 0.025), smooth(0.0024, 0.0012, d))
+            continue
         sock_dark = 0.22 if eye_style == "hollow" else 0.30
         c *= (sock_dark + (1.0 - sock_dark) * smooth(0.010, 0.040, d))[:, None]
         c = mix(c, (0.14, 0.07, 0.12), smooth(0.036, 0.016, d) * 0.55)
@@ -1164,11 +1259,12 @@ def paint_skin(p, base, v):
     m = v["mouth"]
     front = p[:, 1] < m[1] + 0.042
     d_m = np.hypot(p[:, 0] - m[0], (p[:, 2] - m[2]) * 1.45)
-    mouth_col = BILE if face_gore == "black_bile" else BLOOD * 0.78
-    c = mix(c, mouth_col, smooth(0.052, 0.014, d_m) * front * (0.55 + 0.45 * vnoise(p, 62.0, seed + 8)))
+    mouth_col = BILE if face_gore == "black_bile" else (DRIED if face_gore == "dried" else BLOOD * 0.78)
+    mouth_amt = float(horror.get("mouth_blood", 1.0))
+    c = mix(c, mouth_col, smooth(0.052, 0.014, d_m) * front * (0.55 + 0.45 * vnoise(p, 62.0, seed + 8)) * mouth_amt)
     drip = smooth(0.044, 0.010, np.abs(p[:, 0] - m[0])) * smooth(m[2] - 0.16, m[2] - 0.015, p[:, 2]) * (p[:, 2] < m[2]) * front
     drip *= vnoise(p * np.array((1.0, 1.0, 0.045), np.float32), 155.0, seed + 9) > 0.40
-    c = mix(c, mouth_col * 0.9, drip * 0.92)
+    c = mix(c, mouth_col * 0.9, drip * 0.92 * mouth_amt)
 
     if face_gore == "ripped_cheek":
         # Jagged torn right cheek wound with dark hollow & pale exposed tooth-like ridges!
@@ -1210,9 +1306,14 @@ def paint_skin(p, base, v):
 
     # Blood-caked grabbing hands/forearms & mud-filthy bare feet/ankles.
     hands = smooth(0.62, 0.74, np.abs(p[:, 0])) * (p[:, 2] > 1.28) * (0.38 + 0.62 * fbm(p, 30.0, seed + 11))
-    c = mix(c, BLOOD * 0.58, hands * 0.90)
-    c = mix(c, DIRT * 0.75, smooth(0.14, 0.015, p[:, 2]) * 0.82)
-    c = mix(c, DIRT, smooth(0.56, 0.80, fbm(p, 9.0, seed + 13)) * 0.40)
+    c = mix(c, horror.get("hand_col", BLOOD * 0.58), hands * float(horror.get("hand_blood", 0.90)))
+    c = mix(c, DIRT * 0.75, smooth(0.14, 0.015, p[:, 2]) * float(horror.get("foot_dirt", 0.82)))
+    c = mix(c, DIRT, smooth(0.56, 0.80, fbm(p, 9.0, seed + 13)) * float(horror.get("skin_dirt", 0.40)))
+    if "stockings" in horror:
+        # Sheer stockings: the legs below the hem take the nylon's colour with a little of the pale skin through it.
+        legs = smooth(0.66, 0.60, p[:, 2]) * (p[:, 2] > 0.02)
+        sheer = np.asarray(horror["stockings"], np.float32)
+        c = mix(c, c * 0.15 + sheer, legs * 0.88)
     return paint_wounds(c, p, v["wounds"], False)
 
 
@@ -1335,15 +1436,65 @@ def paint_cloth(p, spec, v, salt):
         c = mix(c, c2, sh.astype(np.float32) * 0.90)
         ref_b = (p[:, 2] > 1.18) & (p[:, 2] < 1.225)
         c = mix(c, (0.84, 0.86, 0.88), ref_b.astype(np.float32) * 0.92)
+    elif pattern == "bellhop":
+        # 0.74: a short hotel bellhop jacket, closed down the front, two rows of brass buttons.
+        front = p[:, 1] < -0.02
+        seam = (np.abs(p[:, 0] - 0.010) < 0.0035) & front & (p[:, 2] > 0.90) & (p[:, 2] < 1.45)
+        c = mix(c, c * 0.62, seam.astype(np.float32))
+        brass = np.asarray(spec.get("brass", (0.56, 0.44, 0.18)), np.float32)
+        zz = p[:, 2] - 1.035
+        bd = np.hypot(np.abs(p[:, 0]) - 0.050, (zz % 0.068) - 0.034)
+        rows = front & (zz > 0.0) & (zz < 0.068 * 5)
+        c = mix(c, brass * 0.55, smooth(0.0095, 0.0075, bd) * rows)
+        c = mix(c, brass, smooth(0.0078, 0.0050, bd) * rows)
+        c = mix(c, brass * 1.45 + 0.05, smooth(0.0030, 0.0012, np.hypot(np.abs(p[:, 0]) - 0.0475, (zz % 0.068) - 0.0365)) * rows)
+    elif pattern == "pyjama":
+        # 0.74: striped cotton pyjamas: stripes run down the body and the legs and along the sleeves.
+        legs = p[:, 2] < 0.86
+        arm_m = (np.abs(p[:, 0]) > 0.21) & (p[:, 2] > 1.18)
+        cx = np.where(legs, np.sign(p[:, 0]) * 0.092, 0.0)
+        s = np.arctan2(p[:, 0] - cx, p[:, 1] + 0.01) * np.where(legs, 0.075, 0.15)
+        ax = np.stack([np.sign(p[:, 0]) * 0.96, np.zeros(n, np.float32), np.full(n, -0.28, np.float32)], axis=1)
+        a0 = np.stack([np.sign(p[:, 0]) * 0.18, np.zeros(n, np.float32), np.full(n, 1.45, np.float32)], axis=1)
+        dv = p - a0
+        dv = dv - ax * np.sum(dv * ax, axis=1)[:, None]
+        e2 = np.cross(ax, np.array((0.0, 1.0, 0.0), np.float32))
+        s_arm = np.arctan2(np.sum(dv * e2, axis=1), dv[:, 1]) * 0.045
+        s = np.where(arm_m, s_arm, s)
+        f = (s / float(spec.get("stripe", 0.026))) % 1.0
+        c = mix(c, c2, (np.abs(f - 0.5) < 0.16).astype(np.float32) * 0.92)
+        c = mix(c, (0.90, 0.91, 0.92), (np.abs(f - 0.12) < 0.035).astype(np.float32) * 0.70)
+        if not spec.get("trousers"):
+            placket = (np.abs(p[:, 0]) < 0.016) & (p[:, 1] < -0.02) & (p[:, 2] > 0.90) & (p[:, 2] < 1.42)
+            c = mix(c, c * 0.86, placket.astype(np.float32))
+            btn = (np.abs(p[:, 0]) < 0.0065) & (p[:, 1] < -0.02) & (np.abs((p[:, 2] % 0.07) - 0.035) < 0.0055) & (p[:, 2] > 0.95) & (p[:, 2] < 1.40)
+            c = mix(c, (0.88, 0.88, 0.86), btn.astype(np.float32))
+            pocket_e = (p[:, 0] > 0.05) & (p[:, 0] < 0.13) & (np.abs(p[:, 2] - 1.315) < 0.006) & (p[:, 1] < -0.02)
+            c = mix(c, c2 * 0.9, pocket_e.astype(np.float32))
+
+    trim = spec.get("trim")
+    if trim is not None:
+        # 0.74: a contrasting collar, cuffs (and hem) band.
+        band = (p[:, 2] > float(spec.get("trim_z", 1.36))) & (np.hypot(p[:, 0], p[:, 1] + 0.025) < float(spec.get("trim_neck", 0.125)))
+        band |= np.abs(p[:, 0]) > float(spec.get("sleeve", 0.36)) - float(spec.get("trim_cuff", 0.022))
+        if spec.get("trim_hem"):
+            band |= p[:, 2] < float(spec.get("hem", 0.93)) + float(spec.get("trim_hem"))
+        c = mix(c, trim, band.astype(np.float32))
 
     # Fabric weave & natural fade.
     c *= (0.90 + 0.20 * vnoise(p, 420.0, seed))[:, None]
     lum = c @ np.array((0.3, 0.59, 0.11), np.float32)
     c = c + (lum[:, None] - c) * (0.26 * fbm(p, 8.0, seed + 1))[:, None]
+    faded = float(spec.get("faded", 0.0))
+    if faded > 0.0:
+        # 0.74: washed and sun-faded: greyer and lighter in broad uneven patches.
+        lum = c @ np.array((0.3, 0.59, 0.11), np.float32)
+        c = mix(c, lum[:, None] * 0.88 + 0.09, faded * (0.55 + 0.45 * fbm(p, 3.2, seed + 41)))
 
     # Dirt & mud, heavier near bottom hems.
-    c = mix(c, DIRT, smooth(0.50, 0.78, fbm(p, 5.0, seed + 2)) * 0.62)
-    c = mix(c, DIRT * 0.75, smooth(0.32, 0.06, p[:, 2]) * 0.55)
+    dirt = float(spec.get("dirt", 1.0))
+    c = mix(c, DIRT, smooth(0.50, 0.78, fbm(p, 5.0, seed + 2)) * 0.62 * dirt)
+    c = mix(c, DIRT * 0.75, smooth(0.32, 0.06, p[:, 2]) * 0.55 * dirt)
 
     if spec.get("grease"):
         gr = smooth(0.42, 0.70, fbm(p, 6.0, seed + 27))
@@ -1369,7 +1520,7 @@ def paint_shoe(p, spec, v):
     c = np.tile(np.asarray(spec["color"], np.float32), (len(p), 1))
     sole_col = (0.14, 0.13, 0.12) if spec.get("style") in ("boot", "dress") else (0.56, 0.53, 0.48)
     c = mix(c, sole_col, (p[:, 2] < 0.024).astype(np.float32) * 0.72)
-    return mix(c, DIRT, smooth(0.38, 0.74, fbm(p, 14.0, v["seed"] + 31)) * 0.75)
+    return mix(c, DIRT, smooth(0.38, 0.74, fbm(p, 14.0, v["seed"] + 31)) * 0.75 * float(spec.get("dirt", 1.0)))
 
 
 # ---------------------------------------------------------------- body & landmarks
@@ -1454,6 +1605,8 @@ def shape_body(body, v):
     rng = random.Random(v["seed"])
     pool = [c for c in co if (0.3 < c[2] < 1.45 or 1.56 < c[2] < 1.74) and abs(c[0]) < 0.6]
     v["wounds"] = [(np.array(rng.choice(pool), np.float32), rng.uniform(0.015, 0.038)) for _ in range(rng.randint(4, 7))]
+    if "wounds" in v.get("horror", {}):
+        v["wounds"] = v["wounds"][:int(v["horror"]["wounds"])]
 
 
 def tag(kind):
@@ -1583,17 +1736,24 @@ def top(body, v):
     ob = bh.duplicate(body, "Top")
 
     if kind == "sando":
+        scoop_z, scoop_w = spec.get("scoop", (1.37, 0.07))
+
         def drop(co):
             if abs(co.x) > 0.15 and co.z > 1.29:
                 return True
-            if co.z > 1.37 and abs(co.x) < 0.07:
+            if co.z > scoop_z and abs(co.x) < scoop_w:
                 return True
             if ragged and co.z < hem + 0.03 + _rag_offset(co, seed, 0.028):
                 return True
             return False
         bh.cut(ob, [((0, 0, 1.47), (0, 0, 1)), ((0, 0, hem - (0.02 if ragged else 0.0)), (0, 0, -1)),
                     ((0.19, 0, 0), (1, 0, 0)), ((-0.19, 0, 0), (-1, 0, 0))], drop)
-        spec["covers"] = lambda co: hem + 0.04 < co.z < 1.27 and abs(co.x) < 0.18
+        cover_z = float(spec.get("cover_z", 0.0))
+        if cover_z > 0.0:
+            # 0.74: also take away the chest skin under the upper vest, so the pecs cannot show through it.
+            spec["covers"] = lambda co: (hem + 0.04 < co.z < 1.27 and abs(co.x) < 0.18) or (1.27 <= co.z < cover_z and abs(co.x) < 0.125)
+        else:
+            spec["covers"] = lambda co: hem + 0.04 < co.z < 1.27 and abs(co.x) < 0.18
     elif kind == "open_jacket":
         sx = spec.get("sleeve", 0.68)
         bare = bool(spec.get("bare_chest", False))
@@ -1623,9 +1783,10 @@ def top(body, v):
         sx = spec.get("sleeve", 0.36)
         lx = 0.28 if torn_s == "L" else sx
         rx = 0.28 if torn_s == "R" else sx
+        neck_z = float(spec.get("neck_z", 1.43))
 
         def drop_s(co):
-            if co.z > 1.43 and bh.neck_r(co) < 0.092:
+            if co.z > neck_z and bh.neck_r(co) < 0.092:
                 return True
             if torn_s == "L" and co.x > lx + _rag_offset(co, seed, 0.025):
                 return True
@@ -1639,6 +1800,7 @@ def top(body, v):
         spec["covers"] = lambda co: hem + 0.04 < co.z < 1.55 and (-rx + 0.05) < co.x < (lx - 0.05) and not (co.z > 1.37 and bh.neck_r(co) < 0.15)
 
     thick_base = 0.020 if kind in ("hoodie", "open_jacket") else (0.016 if kind == "coveralls" else 0.013)
+    thick_base = float(spec.get("thick", thick_base))
 
     def off(co, n):
         d = thick_base
@@ -1667,13 +1829,16 @@ def bottom(body, v):
             return True
         return False
 
-    bh.cut(ob, [((0, 0, 1.0), (0, 0, 1)), ((0, 0, z0), (0, 0, -1))], drop_b if torn_leg else None)
+    # top_z (0.74): a lower waistband, so a top whose hem hangs over it does not share its skin texels.
+    top_z = float(spec.get("top_z", 1.0))
+    z_hi = min(0.985, top_z - 0.015)
+    bh.cut(ob, [((0, 0, top_z), (0, 0, 1)), ((0, 0, z0), (0, 0, -1))], drop_b if torn_leg else None)
     if torn_leg == "L":
-        spec["covers"] = lambda co: ((co.x <= 0.0 and z0 + 0.03 < co.z < 0.985) or (co.x > 0.0 and 0.53 < co.z < 0.985)) and abs(co.x) < 0.4
+        spec["covers"] = lambda co: ((co.x <= 0.0 and z0 + 0.03 < co.z < z_hi) or (co.x > 0.0 and 0.53 < co.z < z_hi)) and abs(co.x) < 0.4
     elif torn_leg == "R":
-        spec["covers"] = lambda co: ((co.x >= 0.0 and z0 + 0.03 < co.z < 0.985) or (co.x < 0.0 and 0.53 < co.z < 0.985)) and abs(co.x) < 0.4
+        spec["covers"] = lambda co: ((co.x >= 0.0 and z0 + 0.03 < co.z < z_hi) or (co.x < 0.0 and 0.53 < co.z < z_hi)) and abs(co.x) < 0.4
     else:
-        spec["covers"] = lambda co: z0 + 0.03 < co.z < 0.985 and abs(co.x) < 0.4
+        spec["covers"] = lambda co: z0 + 0.03 < co.z < z_hi and abs(co.x) < 0.4
 
     def off(co, n):
         d = 0.014 + loose
@@ -1725,12 +1890,24 @@ def skirt(body, v, arm):
         rx = float(np.abs(near[:, 0]).max()) + pad
         y_lo, y_hi = float(near[:, 1].min()) - pad, float(near[:, 1].max()) + pad
         cy, ry = (y_lo + y_hi) * 0.5, (y_hi - y_lo) * 0.5
+        if spec.get("fit"):
+            # 0.74: an ellipse through the widest points still cuts the hips' corners; push each spoke clear.
+            ang_n = np.arctan2(near[:, 0], -(near[:, 1] - cy))
+            rad_n = np.hypot(near[:, 0], near[:, 1] - cy)
         row = []
         for k in range(36):
             a = k / 36 * math.tau
             fold = 1.0 + (0.035 * t * (1 if k % 2 else -1) if spec.get("pleats") else 0.014 * t * math.sin(a * 5 + r))
             z_j = z + (0.045 * (t ** 2) * math.sin(a * 7 + v["seed"]) * math.cos(a * 3) if ragged else 0.0)
-            row.append((math.sin(a) * rx * fold, cy - math.cos(a) * ry * fold, z_j))
+            px, py = math.sin(a) * rx * fold, -math.cos(a) * ry * fold
+            if spec.get("fit"):
+                sector = np.abs(((ang_n - a + math.pi) % math.tau) - math.pi) < 0.22
+                if sector.any():
+                    need = float(rad_n[sector].max()) + pad
+                    have = math.hypot(px, py)
+                    if have < need:
+                        px, py = px * need / have, py * need / have
+            row.append((px, cy + py, z_j))
         rows.append(row)
     ob = grid("Skirt", rows, True, tag("skirt"))
     bh.skin_to(ob, body, arm)
@@ -1798,24 +1975,38 @@ def build_vest(ref, arm, v, spec):
 
 def build_apron(ref, arm, v, spec):
     """Butcher / market vendor apron: chest bib, neck strap, waist tie, and front draped skirt panel."""
+    conform = bool(spec.get("conform", False))
     bm_tmp = bmesh.new()
     bm_tmp.from_mesh(ref.data)
+    if conform:
+        # 0.74: lie over the clothes already built (the dress's top and skirt), not over the bare body.
+        for name in ("Top", "Skirt"):
+            ob = bpy.data.objects.get(name)
+            if ob is not None and ob.type == "MESH":
+                bm_tmp.from_mesh(ob.data)
     tree = BVHTree.FromBMesh(bm_tmp)
     bm_tmp.free()
 
-    z_top, z_bot = 1.37, 0.50
+    z_top, z_bot = 1.37, float(spec.get("z_bot", 0.50))
+    n_rows = 31 if conform else 11
     rows = []
-    for r in range(11):
-        t = r / 10.0
+    for r in range(n_rows):
+        t = r / (n_rows - 1.0)
         z = z_top + (z_bot - z_top) * t
         # Bib narrows at top chest, widens smoothly around waist & thighs.
         half_w = 0.105 if z > 1.15 else (0.105 + 0.095 * min(1.0, (1.15 - z) / 0.22))
+        if conform:
+            half_w = 0.105 if z > 1.15 else (0.105 + 0.055 * min(1.0, (1.15 - z) / 0.22))
         row = []
         for c in range(13):
             u = (c / 12.0) * 2.0 - 1.0
             x = u * half_w
             # Raycast forward (+Y) from in front of the body onto the front torso/legs!
             hit = tree.ray_cast(Vector((x, -0.5, z)), Vector((0, 1, 0)), 0.7)
+            if conform:
+                y = (hit[0].y if hit[0] is not None else v["lm"]["waist_ymin"] - 0.04) - (0.013 + 0.004 * t)
+                row.append((x, y, z))
+                continue
             if hit[0] is not None:
                 y = hit[0].y - (0.028 + 0.012 * t)
             else:
@@ -1829,10 +2020,11 @@ def build_apron(ref, arm, v, spec):
     # Waist tie band wrapping around the back.
     lm = v["lm"]
     waist_pts = []
+    tie_pad = float(spec.get("tie_pad", 0.028))
     for k in range(24):
         a = k / 24.0 * math.tau
-        wx = math.sin(a) * (lm["waist_rx"] + 0.028)
-        wy = (lm["waist_ymin"] + lm["waist_ymax"]) * 0.5 - math.cos(a) * ((lm["waist_ymax"] - lm["waist_ymin"]) * 0.5 + 0.028)
+        wx = math.sin(a) * (lm["waist_rx"] + tie_pad)
+        wy = (lm["waist_ymin"] + lm["waist_ymax"]) * 0.5 - math.cos(a) * ((lm["waist_ymax"] - lm["waist_ymin"]) * 0.5 + tie_pad)
         waist_pts.append(Vector((wx, wy, 1.01)))
     tie = tube_uv("ApronTie", waist_pts, 0.008, True, tag("apron"), ring=6)
 
@@ -1847,12 +2039,24 @@ def build_apron(ref, arm, v, spec):
         Vector((0.075, -0.08, 1.46)),
         Vector((0.095, -0.115, 1.365)),
     ]
+    if conform:
+        # Start the strap at the bib's own top corners, and keep it off the shoulders of the dress.
+        for k, idx in ((0, 1), (6, 11)):
+            x, y, z = rows[0][idx]
+            neck_pts[k] = Vector((x, y + 0.004, z))
+        for k in (1, 5):
+            neck_pts[k] = Vector((neck_pts[k].x, neck_pts[k].y - 0.012, neck_pts[k].z))
     strap = tube_uv("ApronStrap", neck_pts, 0.006, False, tag("apron"), ring=6)
 
     for o in bpy.context.scene.objects:
         o.select_set(o in (ap, tie, strap))
     bpy.context.view_layer.objects.active = ap
     bpy.ops.object.join()
+    if conform:
+        # Move with the body underneath (like the skirt it lies on), so the bust and hips stay behind it in pose.
+        bh.skin_to(ap, ref, arm)
+        limit_groups(ap, {"hips", "spine", "chest", "neck", "thigh.L", "thigh.R", "shin.L", "shin.R"}, "spine")
+        return ap
     bind_z_blend(ap, [(0.55, {"hips": 0.6, "thigh.L": 0.2, "thigh.R": 0.2}),
                       (0.95, {"hips": 0.8, "spine": 0.2}),
                       (1.18, {"spine": 0.6, "chest": 0.4}),
@@ -2845,7 +3049,8 @@ def bake(body, v):
             if under_col is not None:
                 in_shirt = (p[:, 2] > 0.94) & (p[:, 2] < 1.44) & (np.abs(p[:, 0]) < 0.24)
                 if in_shirt.any():
-                    u_spec = {"color": under_col, "blood": float(v["top"].get("blood", 0.7)) * 0.9}
+                    u_spec = {"color": under_col, "blood": float(v["top"].get("blood", 0.7)) * 0.9,
+                              "dirt": float(v["top"].get("dirt", 1.0)), "pattern": v["top"].get("under_pattern", "")}
                     painted[in_shirt] = paint_cloth(p[in_shirt], u_spec, v, 55)
             out[where] = painted
         elif kind == "shoes":
@@ -2950,6 +3155,7 @@ def build_variant(v, a):
         bh.set_action(arm, bpy.data.actions["walk_hurt"], 8)
         bh.shoot(cam, os.path.join(WORK, v["name"] + "_front.png"), (0.0, -3.3, 1.0), (0.0, 0.0, 0.92), lens=50)
         bh.shoot(cam, os.path.join(WORK, v["name"] + "_q.png"), (-1.15, -1.45, 1.62), (0.0, 0.0, 1.48), lens=70)
+        bh.shoot(cam, os.path.join(WORK, v["name"] + "_side.png"), (3.3, 0.0, 1.0), (0.0, 0.0, 0.92), lens=50)
 
 
 def build_anims(a):

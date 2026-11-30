@@ -94,7 +94,86 @@ PEOPLE = [
          shoes=dict(style="boot", color=(0.04, 0.04, 0.045)),
          gear=dict(belt=dict(color=(0.05, 0.05, 0.055), pouches=True)),
          wounds=[]),
+    # 0.74 Doctor Louie: late forties, dark hair grey at the temples, a short beard, brown-framed glasses; a clean lab
+    # coat over a dark navy shirt, charcoal trousers.
+    dict(src="doktor", name="louie", seed=2371, hair="side_part", hair_col=(0.034, 0.028, 0.025), grey_mix=0.06,
+         temple_grey=0.62, beard=dict(color=(0.045, 0.037, 0.032), grey=0.16, thick=0.0045),
+         shapes={"build": 0.05, "jaw_wide": 0.25, "brow_heavy": 0.20, "nose_long": 0.10, "cheeks": -0.05},
+         top=dict(kind="open_jacket", sleeve=0.69, hem=0.92, color=COAT, under_color=(0.07, 0.09, 0.17),
+                  under_pattern="button_placket", blood=0.0, dirt=0.25),
+         bottom=dict(kind="pants", color=(0.09, 0.09, 0.10), blood=0.0, dirt=0.35),
+         shoes=dict(style="dress", color=(0.07, 0.05, 0.035), dirt=0.3),
+         gear=dict(coat_tail=dict(z0=0.40, open_front=True, color=COAT, blood=0.0, dirt=0.25, ragged=False),
+                   glasses=dict(color=(0.20, 0.12, 0.06), tilt=0.0)),
+         wounds=[]),
 ]
+
+
+def beard_mask(p, v):
+    """0.74: where a short full beard grows (moustache, cheeks below the line from the mouth corner to the
+    sideburn, chin, under the jaw), from the shaped body's own mouth landmark. 0..1 per point."""
+    m = v["mouth"]
+    ax, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
+    yb = m[1] + 0.014
+    z_side = m[2] + 0.009 + np.clip((y - yb) / 0.08, 0.0, 1.0) * 0.06
+    z_top = np.where((ax < 0.026) & (y < yb), m[2] + 0.021, z_side)
+    z_bot = m[2] - 0.064 + np.clip((y + 0.10) / 0.06, 0.0, 1.0) * 0.03
+    k = town.smooth(z_top + 0.004, z_top - 0.004, z) * town.smooth(z_bot - 0.004, z_bot + 0.004, z)
+    k = k * town.smooth(-0.036, -0.046, y) * (ax < 0.105)
+    lips = town.smooth(0.030, 0.024, ax) * town.smooth(0.004, 0.0, np.abs(z - (m[2] + 0.0015)) - 0.0085) * (y < m[1] + 0.02)
+    return k * (1.0 - lips)
+
+
+def paint_beard(p, base, v, b):
+    k = beard_mask(p, v)
+    if not (k > 0.0).any():
+        return base
+    seed = v["seed"]
+    hair = town.vnoise(p * np.array((1.0, 1.0, 0.4), np.float32), 320.0, seed + 71)
+    col = np.asarray(b["color"], np.float32)[None, :] * (0.72 + 0.56 * hair)[:, None]
+    grey = town.smooth(0.62, 0.84, town.vnoise(p, 260.0, seed + 73)) * float(b.get("grey", 0.0))
+    col = town.mix(col, (0.56, 0.55, 0.53), grey)
+    edge = town.smooth(0.0, 0.6, k) * (0.55 + 0.45 * town.vnoise(p, 180.0, seed + 75))
+    return town.mix(base, col, np.clip(edge, 0.0, 1.0) * 0.95)
+
+
+def beard_shell(body, v, b):
+    """A thin shell over the beard area, so the beard has a little body (chin, jaw line) and is not only paint. It
+    keeps the skin's UVs and weights, so it takes the beard painted into the atlas and moves with the face."""
+    ob = town.bh.duplicate(body, "Beard")
+    bm = town.bmesh.new()
+    bm.from_mesh(ob.data)
+    town.bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    co = np.array([bv.co[:] for bv in bm.verts], np.float32)
+    k = beard_mask(co, v)
+    keep = {bv for bv, kk in zip(bm.verts, k) if kk > 0.02}
+    town.bmesh.ops.delete(bm, geom=[bv for bv in bm.verts if bv not in keep], context="VERTS")
+    bm.normal_update()
+    co = np.array([bv.co[:] for bv in bm.verts], np.float32)
+    k = beard_mask(co, v)
+    m = v["mouth"]
+    thick = float(b.get("thick", 0.004))
+    for bv, kk in zip(bm.verts, k):
+        chin = float(town.smooth(0.05, 0.0, np.hypot(bv.co.x, bv.co.z - (m[2] - 0.040))))
+        bv.co = bv.co + bv.normal * (thick * (1.0 + 0.6 * chin) * float(town.smooth(0.0, 0.7, kk)))
+    bm.to_mesh(ob.data)
+    bm.free()
+    town.bh.set_material(ob, town.tag("skin"))
+    return ob
+
+
+def grey_temples(h_ob, spec, amount):
+    """Dark hair going grey at the temples and over the ears: those locks take a second, mostly grey hair material."""
+    g_mat = town.hair_kit.make_hair_material(spec["name"] + " hair temples", "z_" + spec["name"] + "_temples",
+                                             spec["hair_col"], town.WORK, seed=spec["seed"] + 5, grey_mix=amount,
+                                             zombie_grime=0.0)
+    me = h_ob.data
+    me.materials.append(g_mat)
+    for poly in me.polygons:
+        c = poly.center
+        side = abs(c.x) - 0.052
+        if side > 0.0 and c.z < 1.735 and c.y < 0.005 and (side > 0.016 or c.z < 1.70):
+            poly.material_index = len(me.materials) - 1
 
 
 def build(person):
@@ -122,14 +201,25 @@ def build(person):
         return co[np.argmin(np.linalg.norm(co - np.array((x, y, z), np.float32), axis=1))]
 
     spec["wounds"] = [(near(w[0], w[1], w[2]), w[3]) for w in person["wounds"]]
-    town.paint_skin = lambda p, base, v: base
+    if "beard" in person:
+        town.paint_skin = lambda p, base, v: paint_beard(p, base, v, person["beard"])
+    else:
+        town.paint_skin = lambda p, base, v: base
     ref_head = town.bh.duplicate(body, "RefHead")
+    beard = beard_shell(body, spec, person["beard"]) if "beard" in person else None
     body = town.dress(arm, body, spec)
+    if beard is not None:
+        for o in town.bpy.context.scene.objects:
+            o.select_set(o in (body, beard))
+        town.bpy.context.view_layer.objects.active = body
+        town.bpy.ops.object.join()
     town.bake(body, spec)
     h_mat = town.hair_kit.make_hair_material(spec["name"] + " hair", "z_" + spec["name"], spec["hair_col"], town.WORK,
                                              seed=spec["seed"], grey_mix=spec["grey_mix"], zombie_grime=0.0)
     h_ob = town.hair_kit.build_hair(hair_style, ref_head, arm, h_mat, uv_name=town.UV_NAME[0], seed=spec["seed"])
     town.bpy.data.objects.remove(ref_head)
+    if h_ob is not None and person.get("temple_grey"):
+        grey_temples(h_ob, spec, float(person["temple_grey"]))
     if h_ob is not None:
         h_ob.name = h_ob.data.name = "DefaultHair"
         h_ob.parent = arm
@@ -140,6 +230,8 @@ def build(person):
     if PREVIEW:
         cam = town.bh.setup_render((420, 640))
         town.bh.shoot(cam, os.path.join(PREV_DIR, person["name"] + "_front.png"), (0.0, -3.1, 1.0), (0.0, 0.0, 0.92), lens=50)
+        town.bh.shoot(cam, os.path.join(PREV_DIR, person["name"] + "_side.png"), (3.1, 0.0, 1.0), (0.0, 0.0, 0.92), lens=50)
+        town.bh.shoot(cam, os.path.join(PREV_DIR, person["name"] + "_face.png"), (-0.55, -1.25, 1.66), (0.0, -0.05, 1.62), lens=85)
     print("SURVIVOR DONE", spec["name"])
 
 

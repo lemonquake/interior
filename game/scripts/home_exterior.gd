@@ -264,6 +264,12 @@ func _main_block() -> void:
 	_slab("yellow", Vector3(3.62, FLOOR + 2.98, z1), Vector3(x1, EAVE, z1 + .12))
 	# The closet's bump on the old shell is inside this block now; the upstairs floor edge over the stair wall.
 	_slab("concrete", Vector3(3.62, FLOOR - .16, z1 - .02), Vector3(x1, FLOOR + .04, z1 + .1))
+	# 0.72: the ground storey's north face under the living room, between the studio wing and the stair's yellow wall.
+	# It was never built: from the alley behind the courtyard the open recess under the balcony looked straight into an
+	# empty undercroft (the inside of the south wall), which an unseen block kept everyone out of. Flush with the
+	# living room's wall above it (Z_WALL 2.9) and the stair wall beside it; its collider (below) meets it.
+	_wall(Vector3(WING[1], 0, 2.9 - SKIN), Vector3(3.85, 0, 2.9 - SKIN), Vector3(0, 0, 1), GROUND, FLOOR - .16)
+	_window(Vector3(1.35, GROUND + 1.55, 2.9 - SKIN), Vector3(0, 0, 1), 1.05, .95, true)
 
 func _studio_wing() -> void:
 	var x0: float = WING[0]
@@ -358,7 +364,8 @@ func _fittings() -> void:
 
 func _colliders() -> void:
 	# Ground storey under the rooms, and the east half of the house at full height.
-	_collide(Vector3(MAIN_WEST[0], GROUND, MAIN_WEST[2]), Vector3(3.62, FLOOR - .2, 2.6), "Ground storey under the living room")
+	# (0.72: to the drawn north face, 2.9; it stopped at 2.6, short of a wall that was not there.)
+	_collide(Vector3(MAIN_WEST[0], GROUND, MAIN_WEST[2]), Vector3(3.85, FLOOR - .2, 2.9), "Ground storey under the living room")
 	_collide(Vector3(3.62, GROUND, MAIN[2]), Vector3(MAIN[1], EAVE, MAIN[3] - .12), "East rooms of the house")
 	_collide(Vector3(WING[0], GROUND, 2.6), Vector3(WING[1], FLOOR - .2, WING[3]), "Ground storey under the studio")
 	_collide(Vector3(MAIN[0] - 1.3, GROUND, 1.05), Vector3(MAIN[0], GROUND + 3.6, 2.15), "Water tank stand", "metal")

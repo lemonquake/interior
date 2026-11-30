@@ -101,7 +101,7 @@ func run() -> void:
 			await shot("scope_" + id)
 			Input.action_release("aim")
 			await seconds(.6)
-	check(counts.pistol == 5 and counts.rifle == 11 and counts.shotgun == 5 and counts.sniper == 4, "4 + 10 + 4 + 3 new weapons beside the stock four %s" % str(counts))
+	check(counts.pistol == 5 and counts.rifle == 31 and counts.shotgun == 8 and counts.sniper == 10, "4 + 30 + 7 + 9 weapons beside the stock four (0.82: 29 new) %s" % str(counts))
 	check(names.size() == InteriorArsenal.WEAPONS.size(), "every weapon has its own name")
 	var eruption: Dictionary = gun.profile_of("eruption_ad15")
 	check(float(eruption.damage) * float(eruption.sever) * float(eruption.head_pop) > InteriorZombie.HEAD_BURST * 2.0 and float(eruption.interval) > .5,
@@ -176,9 +176,9 @@ func run() -> void:
 	stand(road, PI)
 	await frames(5)
 	var forward := Vector3(-sin(PI), 0, -cos(PI))
-	var front = m.spawn(m.ground(road + forward * 1.1))
-	var behind = m.spawn(m.ground(road + forward * 1.9))
-	var aside = m.spawn(m.ground(road + forward * -6.0))
+	var front = m.spawn_exact(m.ground(road + forward * 1.1))
+	var behind = m.spawn_exact(m.ground(road + forward * 1.9))
+	var aside = m.spawn_exact(m.ground(road + forward * -6.0))
 	await frames(20)
 	var at_front: Vector3 = front.position
 	var at_behind: Vector3 = behind.position

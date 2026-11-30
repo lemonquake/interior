@@ -67,6 +67,27 @@ const STEP_DOWN := 1.2
 var climbed := {}
 ## key "ix,iz,ylevel" -> {y, crouch, dist}
 var cells := {}
+## 0.76: the squad game (`--coop=jump,jump,...,bridgespan`): at each debug jump, as the jump leaves the world, the
+## same fill (the player's own climbing on) over a square `--radius` metres round where it puts the player, then the
+## edges: VOID (nothing under for 60 m: off the world), DROP (a floor more than 1.2 m down: a one-way fall), the
+## ground reached only by such a fall (FALL), and of that the ground with no way back up to where the fall began
+## (TRAP: walked, stepped and climbed by the player's code, a dead end). "bridgespan" scans spots along the long
+## bridge and the far bank past its gate (the gate shut behind, the board held off).
+var coop_jumps: Array = []
+var coop_radius := 36.0
+## The cells' lattice moved by this much (x and z): a ledge narrower than a cell is stood on only where a cell's middle
+## falls on it, so a second pass half a cell over finds what the first missed.
+var coop_shift := 0.0
+var coop_session
+var coop_m
+var coop_rows: Array = []
+var coop_label := ""
+## Fall-only ground: key -> keys it leads to (walk, step, climb), and the keys that lead straight back to the main fill.
+var fall_edges := {}
+var fall_escape := {}
+const COOP_BRIDGE := [Vector3(94.0, 2.0, 832.0), Vector3(94.0, 2.0, 868.0), Vector3(94.0, 2.0, 904.0), Vector3(91.6, 2.0, 940.0),
+	Vector3(94.0, 2.0, 976.0), Vector3(94.0, 2.0, 1012.0), Vector3(94.0, 2.0, 1048.0)]
+const COOP_BANK := [Vector3(94.0, 0, 1108.0), Vector3(40.0, 0, 1108.0), Vector3(140.0, 0, 1108.0), Vector3(61.0, 0, 1124.0)]
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -86,8 +107,15 @@ func _run() -> void:
 		if arg.begins_with("--region="):
 			var v := arg.trim_prefix("--region=").split_floats(",")
 			if v.size() == 4: region = Rect2(v[0], v[1], v[2], v[3])
+		if arg.begins_with("--coop="): coop_jumps = Array(arg.trim_prefix("--coop=").split(",", false))
+		if arg.begins_with("--radius="): coop_radius = float(arg.trim_prefix("--radius="))
+		if arg.begins_with("--shift="): coop_shift = float(arg.trim_prefix("--shift="))
 	out = ProjectSettings.globalize_path(out)
 	DirAccess.make_dir_recursive_absolute(out)
+	if not coop_jumps.is_empty():
+		await _coop()
+		quit()
+		return
 	root.size = Vector2i(2048, 2048)
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
@@ -130,7 +158,7 @@ func _centre(c: Vector2i) -> Vector2:
 func _solid(hit: Dictionary) -> bool:
 	var body: Object = hit.get("collider")
 	if body == null: return false
-	if body is RigidBody3D or body is AnimatableBody3D: return false
+	if body is RigidBody3D or body is AnimatableBody3D or body is CharacterBody3D or body is PhysicalBone3D: return false
 	if body is Node and ((body as Node).is_in_group("interior_doors") or (body as Node).get_parent() is InteriorPushGate): return false
 	return true
 
@@ -168,7 +196,7 @@ func _fits(x: float, z: float, floor_y: float) -> int:
 	return 0
 
 ## Breadth-first walk from the queued [cell, floor y, metres so far] items into `into`.
-func _flood(queue: Array, seen: Dictionary, into: Dictionary) -> void:
+func _flood(queue: Array, seen: Dictionary, into: Dictionary, track := false) -> void:
 	var head := 0
 	while head < queue.size():
 		var item: Array = queue[head]
@@ -182,11 +210,20 @@ func _flood(queue: Array, seen: Dictionary, into: Dictionary) -> void:
 		seen[key] = true
 		if fit == 0: continue
 		into[key] = {"c": c, "y": y, "crouch": fit == 2, "d": item[2]}
+		# (0.76, fall-only ground: every way on is kept, to tell later whether it leads back to the main fill. The scan's
+		# edge counts as a way out: what is past it is not known.)
+		if track:
+			fall_edges[key] = []
+			if c.x <= 0 or c.y <= 0 or c.x >= nx - 1 or c.y >= nz - 1: fall_escape[key] = true
 		for off: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var n := c + off
 			if n.x < 0 or n.y < 0 or n.x >= nx or n.y >= nz: continue
 			var q := _centre(n)
 			var fy := _floor(q.x, q.y, y, JUMP_UP if climb else STEP)
+			# (Fall-only ground: a drop off it is a way on too, back into the main fill or further down.)
+			if track and (is_nan(fy) or y - fy > STEP_DOWN):
+				_fall_drop(key, p, q, n, y, queue, seen, float(item[2]))
+				continue
 			if is_nan(fy): continue
 			if climb:
 				if fy - y > JUMP_UP or y - fy > STEP_DOWN: continue
@@ -196,12 +233,38 @@ func _flood(queue: Array, seen: Dictionary, into: Dictionary) -> void:
 				# 0.26: nothing thin (a sheet, a rail) may stand between the two cell centres.
 				if strict and not _passes(p, q, maxf(y, fy)): continue
 				queue.append([n, fy, float(item[2]) + CELL])
+				if track: (fall_edges[key] as Array).append(nkey)
+			elif track and (not strict or _passes(p, q, maxf(y, fy))):
+				if cells.has(nkey): fall_escape[key] = true
+				else: (fall_edges[key] as Array).append(nkey)
 		if climb and climber != null:
-			_climbs(p, y, float(item[2]), queue, seen)
+			_climbs(p, y, float(item[2]), queue, seen, key if track else "")
 
 ## Every climb the player's own code allows from the middle of a cell: eight ways to face, from the ground and
 ## from the top of a jump.
-func _climbs(p: Vector2, y: float, so_far: float, queue: Array, seen: Dictionary) -> void:
+## 0.76: from fall-only ground at `key` (centre p, floor y) off the edge toward cell n (centre q): where the fall lands.
+func _fall_drop(key: String, p: Vector2, q: Vector2, n: Vector2i, y: float, queue: Array, seen: Dictionary, so_far: float) -> void:
+	var above := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(q.x, y + 1.3, q.y), Vector3(q.x, y + .05, q.y), 6))
+	if not above.is_empty() and (above.normal as Vector3).y > .6: return
+	if _fits(q.x, q.y, y) == 0 or not _passes(p, q, y): return
+	var query := PhysicsRayQueryParameters3D.create(Vector3(q.x, y + .3, q.y), Vector3(q.x, y - 60.0, q.y), 6)
+	var exclude: Array[RID] = []
+	for attempt in 6:
+		query.exclude = exclude
+		var hit := space.intersect_ray(query)
+		if hit.is_empty(): return
+		if _solid(hit):
+			if (hit.normal as Vector3).y < .6: return
+			var landed: float = (hit.position as Vector3).y
+			var lkey := "%d,%d,%d" % [n.x, n.y, roundi(landed * 1.5)]
+			if cells.has(lkey): fall_escape[key] = true
+			else:
+				(fall_edges[key] as Array).append(lkey)
+				if not seen.has(lkey): queue.append([n, landed, so_far + CELL])
+			return
+		exclude.append(hit.rid)
+
+func _climbs(p: Vector2, y: float, so_far: float, queue: Array, seen: Dictionary, from_key := "") -> void:
 	for turn in 8:
 		var yaw := TAU * turn / 8.0
 		for grounded: bool in [true, false]:
@@ -220,6 +283,9 @@ func _climbs(p: Vector2, y: float, so_far: float, queue: Array, seen: Dictionary
 			if cell.x < 0 or cell.y < 0 or cell.x >= nx or cell.y >= nz:
 				continue
 			var key := "%d,%d,%d" % [cell.x, cell.y, roundi(to.y * 1.5)]
+			if from_key != "":
+				if cells.has(key): fall_escape[from_key] = true
+				else: (fall_edges[from_key] as Array).append(key)
 			if seen.has(key) or climbed.has(key):
 				continue
 			climbed[key] = [snappedf(p.x, .01), snappedf(p.y, .01), snappedf(y, .01), snappedf(float(m.height) + (0.0 if grounded else JUMP_APEX), .01), bool(m.over)]
@@ -454,3 +520,230 @@ func _map(camera: Camera3D, label: String, centre: Vector3, size: float) -> void
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(out.path_join(label + ".png"))
 	print("AUDIT_MAP ", label)
+
+# ------------------------------------------------------------------------------------------------ 0.76: the squad game
+
+func _coop_settled() -> void:
+	# (A jump's catch-up starts on the session's next frame: wait for it to begin before waiting for its end.)
+	await frames(10)
+	for i in 3600:
+		var cs = coop_session.get("_chapter_screen")
+		if coop_session.get("_catching") != true and (cs == null or not cs.visible) and not bool(coop_session.get("board_open")) and not coop_m.unloading(): break
+		await process_frame
+	await frames(30)
+	for i in 10: await physics_frame
+
+func _coop() -> void:
+	stand.radius = .24
+	stand.height = 1.45
+	crouch.radius = .24
+	crouch.height = .8
+	main = (load("res://main.tscn") as PackedScene).instantiate()
+	root.add_child(main)
+	current_scene = main
+	for i in 30: await process_frame
+	coop_session = main.coop
+	coop_session.host()
+	coop_session.start_game()
+	await frames(40)
+	coop_m = coop_session.mission
+	coop_m.harmless = true
+	coop_session.harmless = true
+	climb = true
+	climber = main.player
+	var csv := FileAccess.open(out.path_join("coop_voids.csv"), FileAccess.WRITE)
+	csv.store_line("place,kind,x,y,z,fall,from_x,from_z,hx,hy,hz")
+	var t0 := Time.get_ticks_msec()
+	for j: String in coop_jumps:
+		if j == "bridgespan":
+			if coop_m.stage != 17:
+				print("WORLD_AUDIT_COOP > jump outerbank -> ", coop_m.debug_command(1, "jump outerbank"))
+				await _coop_settled()
+			for at: Vector3 in COOP_BRIDGE:
+				main.player.reset_motion(coop_m.Street.ORIGIN + at)
+				coop_session.team[coop_session.local_id()].pos = main.player.global_position
+				await frames(12)
+				await _coop_scan("bridge z %d" % int(at.z), csv)
+			coop_m.flags.bridge_gate = true
+			coop_m.outer_street._gate_wait = 9999.0
+			for at: Vector3 in COOP_BANK:
+				main.player.reset_motion(coop_m.Street.ORIGIN + at)
+				coop_session.team[coop_session.local_id()].pos = main.player.global_position
+				await frames(220)
+				await _coop_scan("bank x %d z %d" % [int(at.x), int(at.z)], csv)
+			continue
+		print("WORLD_AUDIT_COOP > jump ", j, " -> ", coop_m.debug_command(1, "jump " + j))
+		await _coop_settled()
+		await _coop_scan("jump " + j, csv)
+	csv.close()
+	var f := FileAccess.open(out.path_join("coop_voids.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(coop_rows, "\t"))
+	f.close()
+	var tv := 0
+	var td := 0
+	var tf := 0
+	var tt := 0
+	for r: Dictionary in coop_rows:
+		tv += int(r.voids)
+		td += int(r.drops)
+		tf += int(r.fall_only)
+		tt += int(r.trapped)
+	print("WORLD_AUDIT_COOP total: %d places, voids %d, drops %d, fall-only cells %d, trapped cells %d (%d s)" % [coop_rows.size(), tv, td, tf, tt, (Time.get_ticks_msec() - t0) / 1000])
+	coop_session.end_session()
+
+## Street-local, and (where they stand) hospital- or Rip Room-local.
+func _coop_local(w: Vector3) -> Vector3: return (w - coop_m.Street.ORIGIN).snapped(Vector3.ONE * .1)
+func _coop_place(w: Vector3) -> Vector3:
+	if coop_m.riproom != null and coop_m.stage >= 19: return (coop_m.riproom.local(w) - coop_m.riproom.RO).snapped(Vector3.ONE * .1)
+	if coop_m.hospital != null and coop_m.stage == 18: return (coop_m.hospital.local(w) - coop_m.hospital.HO).snapped(Vector3.ONE * .1)
+	return _coop_local(w)
+
+func _coop_scan(label: String, csv: FileAccess) -> void:
+	for k in coop_m.enemies.keys():
+		if is_instance_valid(coop_m.enemies[k]) and coop_m.enemies[k].has_meta("boss"): continue
+		if is_instance_valid(coop_m.enemies[k]): coop_m.enemies[k].queue_free()
+		coop_m.enemies.erase(k)
+	coop_m.wave_left = 0
+	coop_m.next_spawn = 9999.0
+	for i in 5: await physics_frame
+	var player: InteriorPlayer = main.player
+	var seed: Vector3 = player.global_position
+	space = player.get_world_3d().direct_space_state
+	player.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE
+	player.process_mode = Node.PROCESS_MODE_DISABLED
+	region = Rect2(seed.x - coop_radius + coop_shift, seed.z - coop_radius + coop_shift, coop_radius * 2.0, coop_radius * 2.0)
+	nx = ceili(region.size.x / CELL)
+	nz = ceili(region.size.y / CELL)
+	cells.clear()
+	climbed.clear()
+	fallen.clear()
+	fall_edges.clear()
+	fall_escape.clear()
+	var t0 := Time.get_ticks_msec()
+	var y0 := _floor(seed.x, seed.z, seed.y + .2, .8)
+	var row := {"place": label, "seed": str(_coop_local(seed)), "cells": 0, "voids": 0, "drops": 0, "fall_only": 0, "trapped": 0, "void_spots": [], "traps": [], "drop_spots": []}
+	if is_nan(y0):
+		print("WORLD_AUDIT_COOP %s: no floor under the seed %s" % [label, str(_coop_local(seed))])
+		coop_rows.append(row)
+		player.process_mode = Node.PROCESS_MODE_INHERIT
+		return
+	# (The jump's spot may be off the cells' middles, a figure or a prop by it: the nearest cell a body fits in.)
+	var c0 := _cell_of(seed)
+	var best := 1e9
+	for dx in range(-3, 4):
+		for dz in range(-3, 4):
+			var cc := _cell_of(seed) + Vector2i(dx, dz)
+			var ce := _centre(cc)
+			var fy := _floor(ce.x, ce.y, seed.y + .2, .8)
+			if is_nan(fy) or absf(fy - seed.y) > .9 or _fits(ce.x, ce.y, fy) == 0: continue
+			if dx * dx + dz * dz < best:
+				best = dx * dx + dz * dz
+				c0 = cc
+				y0 = fy
+	var seen := {}
+	_flood([[c0, y0, 0.0]], seen, cells)
+	var landings: Array = []
+	var void_seen := {}
+	for k in cells.keys():
+		var c: Vector2i = cells[k].c
+		var y: float = cells[k].y
+		var here := _centre(c)
+		for off: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n := c + off
+			if n.x < 0 or n.y < 0 or n.x >= nx or n.y >= nz: continue
+			var q := _centre(n)
+			var near := _floor(q.x, q.y, y)
+			if not is_nan(near) and absf(near - y) <= STEP: continue
+			var above := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(q.x, y + 1.3, q.y), Vector3(q.x, y + .05, q.y), 6))
+			if not above.is_empty() and (above.normal as Vector3).y > .6: continue
+			if _fits(q.x, q.y, y) == 0 or not _passes(here, q, y): continue
+			var query := PhysicsRayQueryParameters3D.create(Vector3(q.x, y + .3, q.y), Vector3(q.x, y - 60.0, q.y), 6)
+			var exclude: Array[RID] = []
+			var landed := NAN
+			for attempt in 6:
+				query.exclude = exclude
+				var hit := space.intersect_ray(query)
+				if hit.is_empty(): break
+				if _solid(hit):
+					landed = (hit.position as Vector3).y
+					break
+				exclude.append(hit.rid)
+			var w := Vector3(q.x, y, q.y)
+			if is_nan(landed):
+				var spot := "%d,%d,%d" % [roundi(q.x), roundi(y), roundi(q.y)]
+				if void_seen.has(spot): continue
+				void_seen[spot] = true
+				row.voids = int(row.voids) + 1
+				(row.void_spots as Array).append(str(_coop_place(w)))
+				var lw := _coop_local(w)
+				var pl := _coop_place(w)
+				csv.store_line("%s,void,%.1f,%.1f,%.1f,60,%.2f,%.2f,%.1f,%.1f,%.1f" % [label, lw.x, lw.y, lw.z, here.x - coop_m.Street.ORIGIN.x, here.y - coop_m.Street.ORIGIN.z, pl.x, pl.y, pl.z])
+			elif y - landed > 1.2:
+				row.drops = int(row.drops) + 1
+				var lw := _coop_local(w)
+				var pl := _coop_place(w)
+				csv.store_line("%s,drop,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f,%.1f,%.1f,%.1f" % [label, lw.x, lw.y, lw.z, y - landed, here.x - coop_m.Street.ORIGIN.x, here.y - coop_m.Street.ORIGIN.z, pl.x, pl.y, pl.z])
+				landings.append([n, landed, 0.0, y - landed, w])
+	# The ground reached only by a fall, walked like the rest; then which of it has no way back.
+	var land_at := {}
+	for l: Array in landings:
+		land_at["%d,%d,%d" % [(l[0] as Vector2i).x, (l[0] as Vector2i).y, roundi(float(l[1]) * 1.5)]] = l
+	_flood(landings.map(func(l: Array) -> Array: return [l[0], l[1], 0.0]), seen, fallen, true)
+	var rev := {}
+	for k: String in fall_edges:
+		for to: String in fall_edges[k]:
+			if not rev.has(to): rev[to] = []
+			(rev[to] as Array).append(k)
+	var free := {}
+	var stack: Array = fall_escape.keys()
+	while not stack.is_empty():
+		var k: String = stack.pop_back()
+		if free.has(k): continue
+		free[k] = true
+		for b: String in rev.get(k, []):
+			if not free.has(b): stack.append(b)
+	var trapped: Array = []
+	for k: String in fallen:
+		if not free.has(k): trapped.append(k)
+	row.cells = cells.size()
+	row.fall_only = fallen.size()
+	row.trapped = trapped.size()
+	# Trapped ground in groups (touching cells), each with where it is and how far the fall into it was.
+	var left := {}
+	for k: String in trapped: left[k] = true
+	while not left.is_empty():
+		var first: String = left.keys()[0]
+		var group: Array = []
+		var st: Array = [first]
+		left.erase(first)
+		while not st.is_empty():
+			var k: String = st.pop_back()
+			group.append(k)
+			var c: Vector2i = fallen[k].c
+			for k2: String in left.keys():
+				var c2: Vector2i = fallen[k2].c
+				if absi(c2.x - c.x) + absi(c2.y - c.y) <= 1 and absf(float(fallen[k2].y) - float(fallen[k].y)) < 1.3:
+					left.erase(k2)
+					st.append(k2)
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		var fall := 0.0
+		for k: String in group:
+			var cc := _centre(fallen[k].c)
+			var w := Vector3(cc.x, float(fallen[k].y), cc.y)
+			lo = lo.min(w)
+			hi = hi.max(w)
+			if land_at.has(k): fall = maxf(fall, float(land_at[k][3]))
+		var mid := (lo + hi) * .5
+		var pl := _coop_place(mid)
+		var lw := _coop_local(mid)
+		(row.traps as Array).append({"cells": group.size(), "at": str(pl), "street": str(lw), "size": str((hi - lo + Vector3(CELL, 0, CELL)).snapped(Vector3.ONE * .1)), "fall": snappedf(fall, .1)})
+		csv.store_line("%s,trap,%.1f,%.1f,%.1f,%.2f,%d,0,%.1f,%.1f,%.1f" % [label, lw.x, lw.y, lw.z, fall, group.size(), pl.x, pl.y, pl.z])
+	(row.traps as Array).sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.cells) > int(b.cells))
+	coop_rows.append(row)
+	print("WORLD_AUDIT_COOP %s: cells %d voids %d drops %d fall-only %d trapped %d (%d groups), %d climbs (%d ms)" % [label, cells.size(), int(row.voids), int(row.drops), fallen.size(), trapped.size(), (row.traps as Array).size(), climbed.size(), Time.get_ticks_msec() - t0])
+	for v in (row.void_spots as Array).slice(0, 12): print("WORLD_AUDIT_COOP   void at ", v)
+	for t: Dictionary in (row.traps as Array).slice(0, 12): print("WORLD_AUDIT_COOP   trap %d cells at %s (street %s) size %s fall %.1f m" % [int(t.cells), t.at, t.street, t.size, float(t.fall)])
+	player.process_mode = Node.PROCESS_MODE_INHERIT
+	player.reset_motion(seed)
+	await frames(2)

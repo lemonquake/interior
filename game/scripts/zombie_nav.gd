@@ -65,7 +65,16 @@ func forget_box(box: AABB) -> int:
 	var lo_l := floori((box.position.y - 1.6) / 1.1)
 	var hi_l := floori((box.end.y + .8) / 1.1)
 	var dropped := 0
-	if not _cells.is_empty():
+	# 0.78: a big box (a whole district: the Rip Room's is 90 x 130 x 430 m, some 52 million places) is cleared by
+	# going through the cells that are known instead of every place it could hold: the same cells go, but entering
+	# the Rip Room took 4.7 s in one frame here (Outer Street 1.2 s), behind the board or in a debug jump alike.
+	var span := (hi_x - lo_x + 1) * (hi_z - lo_z + 1) * (hi_l - lo_l + 1)
+	if not _cells.is_empty() and span > _cells.size():
+		for key: Vector3i in _cells.keys():
+			if key.x >= lo_x and key.x <= hi_x and key.y >= lo_z and key.y <= hi_z and key.z >= lo_l and key.z <= hi_l:
+				_cells.erase(key)
+				dropped += 1
+	elif not _cells.is_empty():
 		for hx in range(lo_x, hi_x + 1):
 			for hz in range(lo_z, hi_z + 1):
 				for level in range(lo_l, hi_l + 1):
@@ -186,21 +195,31 @@ func path(from: Vector3, to: Vector3, limit := EXPAND) -> PackedVector3Array:
 	# as before, without a whole failed search every time the player is far off).
 	var sc := cell_of(from)
 	var gc := cell_of(to)
+	# (0.77: a search out of time (`search_aborted`) ends the whole answer there: the next ones would only run
+	# their first cells past the time too.)
+	if search_deadline > 0 and Time.get_ticks_usec() > search_deadline:
+		search_aborted = true
+		return PackedVector3Array()
 	if waypoints != null and maxi(absi(gc.x - sc.x), absi(gc.y - sc.y)) > REACH + 1:
 		var far_leg := _leg(from, to)
 		if far_leg.is_finite() and cell_of(far_leg) != cell_of(from):
 			var to_far_leg := _search(from, far_leg, limit)
+			if search_aborted: return PackedVector3Array()
 			if not to_far_leg.is_empty() and cell_of(to_far_leg[to_far_leg.size() - 1]) == cell_of(far_leg):
 				routed += 1
 				return to_far_leg
 		return _search(from, to, limit)
 	var way := _search(from, to, limit)
+	if search_aborted: return PackedVector3Array()
 	# 0.48: a search that did not get there (a wall it cannot see past, or the target past its reach): the waypoints
 	# (scripts/waypoints.gd) give the way, and the cells are walked only to the waypoint a leg ahead.
 	if waypoints == null or (not way.is_empty() and cell_of(way[way.size() - 1]) == cell_of(to)):
 		return way
 	var leg := _leg(from, to)
 	if leg.is_finite() and cell_of(leg) != cell_of(from):
+		if search_deadline > 0 and Time.get_ticks_usec() > search_deadline:
+			search_aborted = true
+			return PackedVector3Array()
 		var to_leg := _search(from, leg, limit)
 		if not to_leg.is_empty() and cell_of(to_leg[to_leg.size() - 1]) == cell_of(leg):
 			routed += 1
@@ -304,7 +323,9 @@ func _search(from: Vector3, to: Vector3, limit: int) -> PackedVector3Array:
 			continue
 		_w_state[hi] = 2
 		last_expanded += 1
-		if search_deadline > 0 and last_expanded % 6 == 0 and Time.get_ticks_usec() > search_deadline:
+		# (0.77: looked at every other cell, not every sixth: each reads up to eight new cells' ground, and a search on
+		# ground never read ran 4-7 ms past its time.)
+		if search_deadline > 0 and last_expanded % 2 == 0 and Time.get_ticks_usec() > search_deadline:
 			search_aborted = true
 			return PackedVector3Array()
 		var hx := hi / SIDE + sx

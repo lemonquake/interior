@@ -180,7 +180,7 @@ func checks(origin: Vector3) -> void:
 	m.release(1)
 	if int(p.drag)!=-1: misses.append("letgo")
 	# The back door: hammered until it gives.
-	var back = m.spawn(m.ground(origin+m.Street.BACK_DOOR+Vector3(0,0,.8)))
+	var back = m.spawn_exact(m.ground(origin+m.Street.BACK_DOOR+Vector3(0,0,.8)))
 	back.back = true
 	var hits := 0
 	for i in 1800:
@@ -196,7 +196,7 @@ func checks(origin: Vector3) -> void:
 	back.queue_free()
 	# Parts off the living (a head that comes apart) and the dead (an arm).
 	m.stage = 4
-	var victim = m.spawn(m.ground(origin+Vector3(0,0,30)))
+	var victim = m.spawn_exact(m.ground(origin+Vector3(0,0,30)))
 	await frames(6)
 	m.damage(1,victim.key,"head",victim.global_position+Vector3.UP*1.6,Vector3.FORWARD,30.0,60.0,140.0)
 	await frames(30)
@@ -210,7 +210,7 @@ func checks(origin: Vector3) -> void:
 	m.tear(street_dead,"shin.R",Vector3.RIGHT,80.0,90.0)
 	if not street_dead.severed.has("shin.R"): misses.append("street_dead_tear")
 	# Senses: a still, dark survivor ten metres off is not noticed; the beam on it is.
-	var sleeper = m.spawn(m.ground(origin+Vector3(2.5,0,36)),true)
+	var sleeper = m.spawn_exact(m.ground(origin+Vector3(2.5,0,36)),true)
 	sleeper.idle_mode = "wander"
 	sleeper.wander_wait = 99.0
 	sleeper.rotation.y = 0.0
@@ -232,7 +232,7 @@ func checks(origin: Vector3) -> void:
 	if sleeper.asleep: misses.append("beam_unnoticed")
 	p.light = false
 	# A gunshot wakes the street.
-	var other = m.spawn(m.ground(origin+Vector3(-2,0,40)),true)
+	var other = m.spawn_exact(m.ground(origin+Vector3(-2,0,40)),true)
 	p.shot_at = 0
 	m.fired(1)
 	for i in 120:

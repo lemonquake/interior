@@ -120,7 +120,7 @@ func _process(_delta: float) -> void:
 			if int(_opening[q]) <= 0: _opening.erase(q)
 
 func _knock(q: int) -> void:
-	if _session == null or _session.peer == null or _session.peer.host == null: return
+	if _session == null or not is_instance_valid(_session) or _session.peer == null or _session.peer.host == null: return
 	_session.peer.host.socket_send(public_ip, q, (MAGIC + token).to_utf8_buffer())
 
 func _message(msg: Dictionary) -> void:

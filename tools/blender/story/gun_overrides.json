@@ -30,5 +30,112 @@
  },
  "corsair_m4": {
   "sight_z": 0.052
+ },
+ "rampart_416": {
+  "cut_boxes": [
+   [
+    [
+     0.035,
+     -0.2,
+     -0.2
+    ],
+    [
+     0.25,
+     0.12,
+     -0.12
+    ]
+   ]
+  ],
+  "jpeg": true
+ },
+ "kestrel_k12": {
+  "pitch": -9,
+  "sight_z": 0.042,
+  "jpeg": true
+ },
+ "wasp_u45": {
+  "muzzle_high": true,
+  "sight_z": 0.07,
+  "jpeg": true
+ },
+ "vigil_g28": {
+  "drop_objects": [
+   "bipod"
+  ],
+  "clear_normals": true,
+  "jpeg": true
+ },
+ "ranger_87": {
+  "drop_objects": [
+   "m1887s",
+   ".001"
+  ],
+  "sight_z": 0.034,
+  "tex": 512,
+  "jpeg": true
+ },
+ "cyclone_aa12": {
+  "sight_z": 0.096
+ },
+ "clarion_f1": {
+  "clear_normals": true,
+  "jpeg": true
+ },
+ "drummer_t28": {
+  "tex": 512,
+  "jpeg": true
+ },
+ "whisper_vss": {
+  "tex": 512,
+  "jpeg": true
+ },
+ "lancer_l58": {
+  "tex": 512,
+  "jpeg": true
+ },
+ "warden_acr": {
+  "jpeg": true
+ },
+ "bulwark_g3": {
+  "jpeg": true
+ },
+ "osprey_fnc": {
+  "jpeg": true
+ },
+ "stormcrow_oc14": {
+  "jpeg": true
+ },
+ "vulture_vhs2": {
+  "jpeg": true
+ },
+ "uzi": {
+  "jpeg": true
+ },
+ "mamba_m10": {
+  "jpeg": true
+ },
+ "stinger_mp7": {
+  "jpeg": true
+ },
+ "volkov_pp41": {
+  "jpeg": true
+ },
+ "scorpio_v61": {
+  "jpeg": true
+ },
+ "eisen_mp40": {
+  "jpeg": true
+ },
+ "jackal_e3": {
+  "jpeg": true
+ },
+ "glacier_awm": {
+  "jpeg": true
+ },
+ "sentinel_m24": {
+  "jpeg": true
+ },
+ "jaeger_k98": {
+  "jpeg": true
  }
 }

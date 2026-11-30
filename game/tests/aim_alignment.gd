@@ -32,7 +32,7 @@ func view_screen(local: Vector3) -> Vector2:
 func sights() -> Array:
 	if gun.weapon=="pistol":
 		var inv: Transform3D = gun._view_camera.global_transform.affine_inverse()*gun._glock.global_transform
-		return [inv*InteriorGun.PISTOL_REAR_SIGHT,inv*InteriorGun.PISTOL_FRONT_SIGHT]
+		return [inv*gun._p_rear,inv*gun._p_front]
 	return [gun._rifle.transform*(gun._rifle_at["rear_sight"] as Vector3),gun._rifle.transform*(gun._rifle_at["front_sight"] as Vector3)]
 
 func run() -> void:

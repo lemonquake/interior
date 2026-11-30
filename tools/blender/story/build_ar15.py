@@ -37,7 +37,7 @@ MATERIALS = {
     "ar_magazine": ((0.120, 0.120, 0.127), 0.0, 0.55),
     "ar_brass": ((0.70, 0.52, 0.22), 1.0, 0.35),
 }
-GROUPS = {"body": [], "magazine": [], "bolt": [], "charging_handle": []}
+GROUPS = {"body": [], "magazine": [], "bolt": [], "charging_handle": [], "rear_sight": [], "front_sight": []}
 _materials = {}
 
 
@@ -234,18 +234,20 @@ def build():
         x, z = 0.0111 * math.cos(angle), 0.0111 * math.sin(angle)
         box("flash_slot_%d" % k, (0.0026, 0.024, 0.0010), (x, 0.630, z), rot=(0, 90.0 - math.degrees(angle), 0),
             mat="ar_dark", bevel=0.0)
-    # ---- iron sights, both flipped up
+    # ---- iron sights, both flipped up (0.82: each a part of its own on its hinge, folded flat under an optic)
     box("rear_sight_base", (0.0235, 0.034, 0.0105), (0.0, 0.024, 0.0462), bevel=0.0012)
     for side in (-1.0, 1.0):
-        box("rear_sight_ear_%d" % side, (0.0030, 0.0050, 0.029), (side * 0.0122, 0.016, 0.0640), bevel=0.0008)
-    box("rear_sight_bar", (0.0274, 0.0050, 0.0040), (0.0, 0.016, 0.0520), bevel=0.0006)
-    ring("rear_sight_aperture", 0.0088, 0.0017, (0.0, 0.016, 0.0660), mat="ar_anodised")
+        box("rear_sight_ear_%d" % side, (0.0030, 0.0050, 0.029), (side * 0.0122, 0.016, 0.0640), bevel=0.0008,
+            group="rear_sight")
+    box("rear_sight_bar", (0.0274, 0.0050, 0.0040), (0.0, 0.016, 0.0520), bevel=0.0006, group="rear_sight")
+    ring("rear_sight_aperture", 0.0088, 0.0017, (0.0, 0.016, 0.0660), mat="ar_anodised", group="rear_sight")
     box("front_sight_base", (0.0235, 0.030, 0.0105), (0.0, 0.505, 0.0462), bevel=0.0012)
     for side in (-1.0, 1.0):
         box("front_sight_ear_%d" % side, (0.0030, 0.011, 0.030), (side * 0.0085, 0.505, 0.0650), rot=(0, side * -8.0, 0),
-            bevel=0.0008)
-    box("front_sight_block", (0.0140, 0.0090, 0.0100), (0.0, 0.505, 0.0540), bevel=0.0008)
-    rod("front_sight_post", 0.0011, (0.0, 0.505, 0.0560), (0.0, 0.505, 0.0668), mat="ar_steel", segments=8)
+            bevel=0.0008, group="front_sight")
+    box("front_sight_block", (0.0140, 0.0090, 0.0100), (0.0, 0.505, 0.0540), bevel=0.0008, group="front_sight")
+    rod("front_sight_post", 0.0011, (0.0, 0.505, 0.0560), (0.0, 0.505, 0.0668), mat="ar_steel", group="front_sight",
+        segments=8)
 
 
 SOCKETS = {
@@ -257,7 +259,8 @@ SOCKETS = {
     "front_sight": (0.0, 0.505, 0.0660),
     "butt": (0.0, -0.274, -0.040),
 }
-ORIGINS = {"magazine": (0.0, 0.123, -0.110), "bolt": (0.0230, 0.108, 0.005), "charging_handle": (0.0, 0.0, 0.0262)}
+ORIGINS = {"magazine": (0.0, 0.123, -0.110), "bolt": (0.0230, 0.108, 0.005), "charging_handle": (0.0, 0.0, 0.0262),
+           "rear_sight": (0.0, 0.016, 0.0515), "front_sight": (0.0, 0.505, 0.0515)}
 
 
 def join(objects, name, origin=None):

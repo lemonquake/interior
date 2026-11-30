@@ -97,6 +97,82 @@ static func add_box_collider(owner_body: StaticBody3D, node: Node3D, inset := Ve
 	owner_body.add_child(collision, true)
 	return collision
 
+## 0.71: a box collider fitted to a model as it stands (its own bounds, turned, tilted and scaled with it), in
+## `owner_body` (any body in the same tree as the model, built or not). A model drawn solid stops a body where it is
+## drawn: nothing of it walked through, no box's corner sticking out past a turned or tipped model. `inset` shrinks
+## it on each side (a crate's rounded edges, a chair's splayed legs).
+static func fit_box(owner_body: CollisionObject3D, node: Node3D, inset := 0.0) -> CollisionShape3D:
+	var local := local_bounds(node)
+	var rel := _up_to_top(owner_body).affine_inverse() * _up_to_top(node)
+	var scale := rel.basis.get_scale()
+	var shape := BoxShape3D.new()
+	shape.size = (local.size * scale - Vector3.ONE * inset * 2.0).max(Vector3.ONE * .04)
+	var collision := CollisionShape3D.new()
+	collision.name = (String(node.name) + " fitted").validate_node_name()
+	collision.shape = shape
+	collision.transform = Transform3D(rel.basis.orthonormalized(), rel * local.get_center())
+	owner_body.add_child(collision, true)
+	return collision
+
+## 0.76.0: boxes fitted to the parts of one model (its own space, before its scale: [lo, hi] each), where one box
+## round all of it would stand in the air (a piano with its bench: one box over the bench, a wall of nothing).
+static func fit_boxes(owner_body: CollisionObject3D, node: Node3D, boxes: Array) -> void:
+	var rel := _up_to_top(owner_body).affine_inverse() * _up_to_top(node)
+	var scale := rel.basis.get_scale()
+	for b: Array in boxes:
+		var box := AABB(b[0], (b[1] as Vector3) - (b[0] as Vector3))
+		var shape := BoxShape3D.new()
+		shape.size = (box.size * scale).max(Vector3.ONE * .04)
+		var collision := CollisionShape3D.new()
+		collision.name = (String(node.name) + " part").validate_node_name()
+		collision.shape = shape
+		collision.transform = Transform3D(rel.basis.orthonormalized(), rel * box.get_center())
+		owner_body.add_child(collision, true)
+
+## 0.71: models drawn solid that a body must not walk through (by file name). Where a builder places one it gets a
+## box fitted to it (`fit_if_solid`), unless it lies lower than a step (MIN_SOLID). Soft or small things (bags,
+## dolls, tools, bottles, plants; trees have trunk colliders of their own) are left as they are.
+## (Not the plastic monobloc chairs: scattered at random across the mart's floor and in rows, solid they jammed the
+## table puzzle and the aisles; light enough to push, they want the school's synced chairs, not a static box.)
+const SOLID_PROPS := ["wooden_crate", "cardboard_box", "oil_drum", "old_tyre", "tricycle", "food_cart",
+	"food_stall", "power_box", "aircon_unit", "tool_chest", "dining_chair", "propane_tank", "vintage_suitcase",
+	"metal_rack", "frame_shelves", "bed_frame", "metal_stool", "wheelchair", "vintage_cabinet", "sofa", "rockingchair",
+	"dining_table", "coffeetable", "rocking_horse", "drum_kit"]
+const MIN_SOLID := .3
+## Of those, the open frames (legs, spokes, bars): their box keeps bodies out but rounds go on through it and strike
+## the drawn frame itself (`shot_proxy`), as 0.49 did for the jeepneys and carts.
+const OPEN_PROPS := ["monobloc_chair", "tricycle", "food_cart", "food_stall", "metal_rack", "frame_shelves", "bed_frame",
+	"metal_stool", "wheelchair", "rockingchair", "dining_table", "coffeetable", "rocking_horse", "drum_kit", "dining_chair"]
+
+static func fit_if_solid(owner_body: CollisionObject3D, node: Node3D, path: String) -> CollisionShape3D:
+	if node == null or owner_body == null: return null
+	# (`-- --no-fit-props` leaves them as they were: A/B.)
+	if "--no-fit-props" in OS.get_cmdline_user_args(): return null
+	var file := path.get_file()
+	for w: String in SOLID_PROPS:
+		if not file.contains(w): continue
+		var local := local_bounds(node)
+		var rel := _up_to_top(owner_body).affine_inverse() * _up_to_top(node)
+		var size := local.size * rel.basis.get_scale()
+		var upright := Transform3D(rel.basis.orthonormalized(), Vector3.ZERO) * AABB(-size * .5, size)
+		if upright.size.y < MIN_SOLID: return null
+		var box := fit_box(owner_body, node, .02)
+		for o: String in OPEN_PROPS:
+			if file.contains(o):
+				shot_proxy(box, node)
+				break
+		return box
+	return null
+
+## The node's transform up to the top of its tree (in the tree or not yet).
+static func _up_to_top(n: Node) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var walker: Node = n
+	while walker != null:
+		if walker is Node3D: t = (walker as Node3D).transform * t
+		walker = walker.get_parent()
+	return t
+
 ## 0.49: the layer only rounds strike (InteriorGun.MASK has it; nothing walks on it or is stopped by it).
 const SHOT_LAYER := 64
 static var _shot_shapes := {}
@@ -110,6 +186,11 @@ static func shot_proxy(box: CollisionShape3D, model: Node3D, surface := "metal")
 		box.set_meta("unseen", true)
 	if model == null:
 		return null
+	# (0.71: a model given its proxy where it was placed keeps that one.)
+	if model.has_node("Shot mesh"):
+		var had := model.get_node("Shot mesh") as StaticBody3D
+		had.set_meta("surface", surface)
+		return had
 	var body := StaticBody3D.new()
 	body.name = "Shot mesh"
 	body.collision_layer = SHOT_LAYER

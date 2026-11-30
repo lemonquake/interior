@@ -233,7 +233,11 @@ func _banks() -> void:
 	for i in 40:
 		var zz := rng.randf_range(Z0 + 1, Z1 - 1)
 		var dd := rng.randf_range(-1.2, 1.2)
-		b._rod(pos(dd, EBED - .1, zz), pos(dd + rng.randf_range(-.15, .15), EW + rng.randf_range(.3, 1.4), zz + rng.randf_range(-.1, .1)), rng.randf_range(.04, .07), "wood", 6)
+		var foot := pos(dd, EBED - .1, zz)
+		var head := pos(dd + rng.randf_range(-.15, .15), EW + rng.randf_range(.3, 1.4), zz + rng.randf_range(-.1, .1))
+		b._rod(foot, head, rng.randf_range(.04, .07), "wood", 6)
+		# (0.71: the stilts in the channel stop a body wading it.)
+		s._solid("Old stilt", (foot + head) * .5, Vector3(.13, head.y - foot.y, .13), "wood")
 
 # ------------------------------------------------------------------------------------------------ houses
 
@@ -429,7 +433,10 @@ func _deck(d0: float, d1: float, z0: float, z1: float) -> void:
 	z = z0 + .3
 	while z < z1:
 		var edge := d0 if absf(d0) < absf(d1) else d1
-		b._rod(pos(edge, EBED - .2, z), pos(edge, DECK - .1, z + rng.randf_range(-.08, .08)), .05, "wood", 6)
+		var stilt_foot := pos(edge, EBED - .2, z)
+		var stilt_head := pos(edge, DECK - .1, z + rng.randf_range(-.08, .08))
+		b._rod(stilt_foot, stilt_head, .05, "wood", 6)
+		s._solid("Boardwalk stilt", (stilt_foot + stilt_head) * .5, Vector3(.11, stilt_head.y - stilt_foot.y, .11), "wood")
 		z += rng.randf_range(1.2, 1.8)
 
 func _rail(d: float, z0: float, z1: float, gaps: Array) -> void:
@@ -466,6 +473,7 @@ func _bridges() -> void:
 		for z in [z0 + .05, z1 - .05]:
 			s._beam("Bridge stringer", pos(-HOUSE_D, DECK - .12, z), pos(HOUSE_D, DECK - .16, z), .09, .12, "wood")
 		b._rod(pos(0, EBED - .2, zb), pos(0, DECK - .2, zb), .07, "wood", 6)
+		s._solid("Bridge post", (pos(0, EBED - .2, zb) + pos(0, DECK - .2, zb)) * .5, Vector3(.15, DECK - EBED, .15), "wood")
 		s._solid("Warren bridge", pos(0, DECK - .1, zb), Vector3(HOUSE_D * 2, .2, 1.0), "wood", along(zb))
 		for side in [-1.0, 1.0]:
 			var z: float = zb + side * .5
@@ -733,7 +741,7 @@ func _store(z0: float, z1: float) -> void:
 	# The window: a hinged flap of grille, padlocked; "Pabili po!" gets no answer.
 	var window := _locked_door(pos(grille_d + .02, FLOOR, zm), a.x, "metal", Vector2(.55, .45), FLOOR + 1.36)
 	window.name = "Store window"
-	window.set_meta("lines", ["Pabili po! ...No one.", "Closed. The padlock's rusted shut.", "Pabili po? ...Something knocked back. No. Just the wind."])
+	window.set_meta("lines", ["Anyone there? ...No one.", "Closed. The padlock's rusted shut.", "Anyone there? ...Something knocked back. No. Just the wind."])
 	# The sign over the window.
 	_along_box("Store sign", grille_d + .05, COVER - .2, zm, Vector3(.03, .3, 1.6), "paint 0")
 	s._decal(pos(grille_d + .07, COVER - .2, zm), a.x, 1.5, "sign_06")

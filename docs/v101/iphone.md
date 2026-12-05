@@ -27,6 +27,20 @@ everything up to that point, and now does.
    - Free Apple ID: installs on your own iPhone from Xcode; the app stops opening after 7 days until reinstalled.
    - Apple Developer Program (99 USD a year): TestFlight for up to 10,000 testers by link, and the App Store.
 
+## Without a Mac: the cloud build (`.github/workflows/ios.yml`)
+
+GitHub's own Mac builds it (free for this public repository): Actions tab > "Build iPhone app" > Run workflow. It
+downloads Godot 4.7.2 and its iOS template, imports the project, exports the iOS preset, builds it with Xcode
+unsigned, and attaches `Sleep-<version>.ipa` to the GitHub release `ios-<version>` (a pre-release).
+From the command line: `gh workflow run ios.yml -R lemonquake/interior`.
+
+Install it on your iPhone from Windows with **Sideloadly** (sideloadly.io) and a free Apple ID: it signs the `.ipa`
+for your phone. Free Apple ID limits: the app needs re-installing every 7 days, at most 3 such apps.
+
+**Status (2026-12-06):** the first run (47551869508) did not start: "The job was not started because your account is
+locked due to a billing issue." The owner has to clear that in GitHub > Settings > Billing; then run it again. Not yet
+seen to finish: the first real run may need fixes (import time, disk space, Xcode version).
+
 ## On the Mac
 
 1. Unzip `Sleep-1.01.0-ios-xcode.zip`, open `Interior.xcodeproj` in Xcode.

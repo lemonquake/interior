@@ -1,7 +1,7 @@
 extends Node
 ## Rendered, wall-clock comparison. Never use --fixed-fps for this audit.
 var main: Node
-var out := "user://mobile-performance" if OS.has_feature("android") else "res://../docs/mobile-performance/optimized"
+var out := "user://mobile-performance" if OS.has_feature("mobile") else "res://../docs/mobile-performance/optimized"
 var seconds := 3.0
 var rows: Array[Dictionary] = []
 var boot_ms := 0
@@ -9,7 +9,7 @@ var boot_ms := 0
 func start(scene: Node) -> void:
 	main = scene
 	main.set_meta("performance_audit",true)
-	if OS.has_feature("android"):
+	if OS.has_feature("mobile"):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://performance-audit.json"))
 	var root := get_tree().root
 	for arg in OS.get_cmdline_user_args():
@@ -17,7 +17,7 @@ func start(scene: Node) -> void:
 		if arg.begins_with("--seconds="): seconds = float(arg.trim_prefix("--seconds="))
 	out = ProjectSettings.globalize_path(out)
 	DirAccess.make_dir_recursive_absolute(out)
-	if not OS.has_feature("android"):
+	if not OS.has_feature("mobile"):
 		root.size = Vector2i(1280, 720)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	boot_ms = Time.get_ticks_msec()

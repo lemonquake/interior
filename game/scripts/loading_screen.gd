@@ -37,7 +37,7 @@ const PHONE_TIPS := [
 ]
 
 static func tips() -> Array:
-	return PHONE_TIPS if OS.has_feature("android") or "--mobile-test" in OS.get_cmdline_user_args() else TIPS
+	return PHONE_TIPS if OS.has_feature("mobile") or "--mobile-test" in OS.get_cmdline_user_args() else TIPS
 ## What the player reads while each part of the world is put together (label prefix -> caption).
 const CAPTIONS := [
 	["boot: engine", "Opening the files"],
@@ -251,7 +251,7 @@ func world_done() -> void:
 	_world_done = true
 
 func _check_stuck() -> void:
-	var limit := STUCK_MS * 3 if OS.has_feature("android") else STUCK_MS
+	var limit := STUCK_MS * 3 if OS.has_feature("mobile") else STUCK_MS
 	if _stuck_shown or _leaving or _world_done or _moved_at == 0 or Time.get_ticks_msec() - _moved_at < limit:
 		return
 	_stuck_shown = true

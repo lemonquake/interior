@@ -130,7 +130,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group(GROUP, true)
 	_collect()
-	if OS.has_feature("android") or "--mobile-test" in OS.get_cmdline_user_args():
+	if OS.has_feature("mobile") or "--mobile-test" in OS.get_cmdline_user_args():
 		mobile = true
 	if tier < 0:
 		apply_quality(MOBILE_DEFAULT_TIER if mobile else DESKTOP_DEFAULT_TIER)

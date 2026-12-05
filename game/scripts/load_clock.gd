@@ -35,7 +35,7 @@ static func mark(label: String) -> void:
 	if not checked:
 		checked = true
 		# (0.64: a phone always writes its start-up times to the log: there is no command line to ask for them.)
-		enabled = "--load-report" in OS.get_cmdline_user_args() or OS.has_feature("android")
+		enabled = "--load-report" in OS.get_cmdline_user_args() or OS.has_feature("mobile")
 		previous = 0
 	var now := Time.get_ticks_msec()
 	marks.append([label, now, now - previous])

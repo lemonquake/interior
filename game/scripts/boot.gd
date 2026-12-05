@@ -78,7 +78,7 @@ func _ready() -> void:
 		# threads waited on the main thread while it waited on them: the 0.63 APK stopped for good at 2% on the
 		# loading screen. The preload also kept all 3,100 files (1.2 GB) in memory for the whole run, which a phone
 		# cannot spare. There the world reads what it builds, step by step, and only what is still drawn stays.
-		if not InteriorLoadClock.booted and not "--no-preload" in OS.get_cmdline_user_args() and not OS.has_feature("android"):
+		if not InteriorLoadClock.booted and not "--no-preload" in OS.get_cmdline_user_args() and not OS.has_feature("mobile"):
 			for path: String in manifest.get("resources", []):
 				_pending.append(path)
 	# One frame with the screen on it before the disk is asked for anything.
@@ -191,7 +191,7 @@ func _enter() -> void:
 		return
 	# (0.64: not on a phone: the packed scene holds every district's meshes, so what the squad game drops there
 	# would never leave memory.)
-	if not packed in InteriorLoadClock.kept and not OS.has_feature("android"):
+	if not packed in InteriorLoadClock.kept and not OS.has_feature("mobile"):
 		InteriorLoadClock.kept.append(packed)
 	await get_tree().process_frame
 	var main := packed.instantiate()

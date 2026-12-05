@@ -229,7 +229,7 @@ static func scene(id: String) -> PackedScene:
 	_order.append(path)
 	if _keep < 0:
 		var physical := int(OS.get_memory_info().get("physical", 0))
-		_keep = SMALL_KEEP if OS.has_feature("android") and physical > 0 and physical < 3500 * 1024 * 1024 else 1 << 20
+		_keep = SMALL_KEEP if OS.has_feature("mobile") and physical > 0 and physical < 3500 * 1024 * 1024 else 1 << 20
 	while _order.size() > _keep:
 		_scenes.erase(_order.pop_front())
 	return packed

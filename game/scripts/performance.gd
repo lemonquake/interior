@@ -467,5 +467,5 @@ func _phone_scale(delta: float) -> void:
 	report["phone_scale"] = scale
 	# (Every 5 s on an Android phone: the frame rate and the scale in the log, for reports from real phones.)
 	_phone_log += 1
-	if OS.has_feature("android") and _phone_log % 5 == 0:
+	if OS.has_feature("mobile") and _phone_log % 5 == 0:
 		print("INTERIOR_PHONE fps %.0f frame %.1f ms scale %.2f of %.2f" % [Engine.get_frames_per_second(), _frame_ms, scale, ceiling])

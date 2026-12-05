@@ -101,7 +101,7 @@ func _ready() -> void:
 				get_window().borderless = true
 				get_window().size = Vector2i(clampi(int(dimensions[0]),640,3840),clampi(int(dimensions[1]),360,2160))
 	_setup_inputs()
-	mobile = OS.has_feature("android") or "--mobile-test" in OS.get_cmdline_user_args()
+	mobile = OS.has_feature("mobile") or "--mobile-test" in OS.get_cmdline_user_args()
 	if mobile:
 		get_tree().quit_on_go_back = false
 		# 0.64: a frame that runs long catches up at most three physics steps (60 a second, as always), so one heavy
@@ -244,7 +244,7 @@ func _ready() -> void:
 		add_child(mobile_performance)
 		mobile_performance.setup(self)
 	# 0.65: the town's infected read while a menu is open (scripts/phone_warm.gd).
-	if (OS.has_feature("android") or "--phone-warm" in OS.get_cmdline_user_args()) and not control_lab:
+	if (OS.has_feature("mobile") or "--phone-warm" in OS.get_cmdline_user_args()) and not control_lab:
 		var warm := preload("res://scripts/phone_warm.gd").new()
 		add_child(warm)
 		warm.setup(self)
@@ -285,7 +285,7 @@ func _ready() -> void:
 	InteriorLoadClock.mark("interior: done")
 	_booting = false
 	InteriorLoadClock.finish()
-	if "--performance-audit" in OS.get_cmdline_user_args() or (OS.has_feature("android") and OS.is_debug_build() and FileAccess.file_exists("user://performance-audit.json")):
+	if "--performance-audit" in OS.get_cmdline_user_args() or (OS.has_feature("mobile") and OS.is_debug_build() and FileAccess.file_exists("user://performance-audit.json")):
 		var audit := preload("res://scripts/performance_audit.gd").new()
 		add_child(audit)
 		audit.start.call_deferred(self)

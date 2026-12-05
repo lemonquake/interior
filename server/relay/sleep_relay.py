@@ -27,7 +27,7 @@ import time
 CONTROL_PORT = 25109
 ROOM_PORTS = range(25110, 25160)       # 50 rooms at once
 CLIENT_PORTS = range(25200, 25600)     # 400 friends at once
-MAX_CLIENTS_PER_ROOM = 8               # the game takes 4 friends; ENet retries count as the same friend
+MAX_CLIENTS_PER_ROOM = 24              # 0.88: Survive the Night PvP takes 19 friends (was 8 for the squad game's 4)
 MAX_ROOMS_PER_IP = 3
 CLIENT_IDLE = 40.0                     # seconds without a packet from the friend
 HOST_IDLE = 60.0                       # seconds without a control line from the host (it pings every 15)

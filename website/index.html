@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sleep — a first-person co-op horror by Aljay Leodones</title>
-<meta name="description" content="Sleep is a first-person horror game set in a walled-in town at night. Hold the mart with up to four friends, shoot the infected apart piece by piece, and get out before morning. Free download for Windows and Android.">
+<title>Sleep — First-person co-op horror</title>
+<meta name="description" content="Sleep is a first-person co-op horror shooter. Fight through a city gone dark with your squad, hold a forest stronghold until dawn, or battle rival squads in 12 v 12 PvP. Free on Windows and Android.">
 <meta property="og:title" content="Sleep">
-<meta property="og:description" content="First-person co-op horror. Five survivors, one night, a town that should have stayed asleep.">
+<meta property="og:description" content="First-person co-op horror. Three ways to play, one long night. Free on Windows and Android.">
 <meta property="og:image" content="assets/shots/hero-clean.jpg">
 <meta name="theme-color" content="#080708">
 <link rel="icon" href="assets/favicon-64.png">
@@ -19,128 +19,294 @@
 <header class="top">
   <a class="brand" href="#top"><img src="assets/favicon-64.png" alt="" width="28" height="28"><span>SLEEP</span></a>
   <nav>
-    <a href="#coop">Co-op</a>
-    <a href="#download" class="nav-cta">Download</a>
+    <a href="#modes">Modes</a>
+    <a href="#combat">Combat</a>
+    <a href="#multiplayer">Multiplayer</a>
+    <a href="#profiles">Profiles</a>
+    <a href="#download" class="nav-cta">Play free</a>
   </nav>
 </header>
 
 <main id="top">
 
 <section class="hero">
-  <img class="hero-bg" src="assets/shots/hero-clean.jpg" alt="Olivar Family Mart at night under a full moon">
+  <img class="hero-bg" src="assets/shots/hero-clean.jpg" alt="A walled-in street at night under a full moon">
   <div class="hero-grain"></div>
   <div class="hero-text">
-    <p class="kicker">A first-person horror by Aljay Leodones</p>
+    <p class="kicker">First-person co-op horror</p>
     <h1>Sleep</h1>
-    <p class="lede">The block is walled in with sheet iron. The streetlamps are dying one by one. Something is still hitting the wall
-      from the other side. Gather your squad, hold the mart, and make it to morning.</p>
+    <p class="lede">The city went dark and stayed that way. Fight through it with your squad, hold the line until dawn, or take
+      the fight to other survivors. However you play it, the night is long.</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="downloads/SleepLauncher.exe" data-dl="launcher">
-        <span class="btn-big">Download for Windows</span>
-        <span class="btn-small" data-dl-meta="launcher">Launcher · installs and updates the game</span>
+        <span class="btn-big">Play free on Windows</span>
+        <span class="btn-small" data-dl-meta="launcher">Installs and updates itself</span>
       </a>
       <a class="btn btn-ghost" data-dl="android" href="downloads/Interior.apk" data-href="downloads/Interior.apk">
         <span class="btn-big">Android</span>
-        <span class="btn-small" data-dl-meta="android">APK · Android 7.0 or newer</span>
+        <span class="btn-small" data-dl-meta="android">Android 7.0 or newer</span>
       </a>
     </div>
-    <p class="live" data-live><span class="dot"></span><span data-live-text>Checking who is out tonight…</span></p>
+    <p class="live" data-live><span class="dot"></span><span data-live-text>Checking the servers…</span></p>
   </div>
-  <a class="scroll-cue" href="#coop" aria-label="Scroll down"></a>
+  <a class="scroll-cue" href="#modes" aria-label="Scroll down"></a>
 </section>
 
-<section id="coop" class="chapter">
+<section class="pitch" aria-label="At a glance">
+  <div class="pitch-grid">
+    <div><span class="num">3</span><span class="cap">ways to play: story, survival and PvP</span></div>
+    <div><span class="num">24</span><span class="cap">players in a single match</span></div>
+    <div><span class="num">50+</span><span class="cap">firearms, each with true-to-sight aiming</span></div>
+    <div><span class="num">1</span><span class="cap">account across PC and Android</span></div>
+  </div>
+</section>
+
+<section id="modes" class="chapter">
   <div class="chapter-head">
-    <p class="eyebrow">Co-op</p>
-    <h2>Nobody gets through this night alone</h2>
-    <p class="chapter-lede">Squads of up to five fight the same infected, in the same rooms, with the same doors and tables. The host's game
-      runs the night; the Sleep server carries everyone's connection to it, so a friend across the city or across the country joins
-      with one click.</p>
+    <p class="eyebrow">Game modes</p>
+    <h2>Pick your night</h2>
+    <p class="chapter-lede">Three modes built on the same world: the same infected, the same arsenal, the same physics. What changes
+      is what you are fighting for.</p>
+  </div>
+  <div class="modes">
+    <a class="mode" href="#story">
+      <img src="assets/shots/mode-story.jpg" loading="lazy" alt="A survivor's flashlight on a ruined street">
+      <div class="mode-text">
+        <p class="mode-tag">Co-op · 1 to 5 players</p>
+        <h3>Story Missions</h3>
+        <p>Push out of a sealed-off neighbourhood and into a city that has stopped answering. Every gate you pass closes behind you.</p>
+        <span class="mode-more">Explore</span>
+      </div>
+    </a>
+    <a class="mode" href="#survive">
+      <img src="assets/shots/mode-survive.jpg" loading="lazy" alt="A squad defending a lit cabin in the forest at night">
+      <div class="mode-text">
+        <p class="mode-tag">Co-op · 1 to 5 players</p>
+        <h3>Survive the Night</h3>
+        <p>Build by day, hold by night. A cabin deep in the forest, and everything out there knows where it is.</p>
+        <span class="mode-more">Explore</span>
+      </div>
+    </a>
+    <a class="mode" href="#pvp">
+      <img src="assets/shots/mode-pvp.jpg" loading="lazy" alt="Two squads trading fire across a clearing at dusk">
+      <div class="mode-text">
+        <p class="mode-tag">Team vs team · up to 12 v 12</p>
+        <h3>Survive the Night PvP</h3>
+        <p>Two squads, two bases, one forest. Fortify, then fight round after round until one side owns the woods.</p>
+        <span class="mode-more">Explore</span>
+      </div>
+    </a>
+  </div>
+</section>
+
+<section id="story" class="chapter dark">
+  <div class="chapter-head">
+    <p class="eyebrow">Story Missions</p>
+    <h2>Nobody gets through this alone</h2>
+    <p class="chapter-lede">A full campaign for up to five survivors. Barricade storefronts, clear dark corridors floor by floor, pick
+      up the wounded and keep moving, because nothing behind you stays quiet for long.</p>
   </div>
 
   <figure class="wide">
-    <a href="assets/shots/squad-barricade.jpg" data-zoom><img src="assets/shots/squad-barricade.jpg" loading="lazy" alt="The squad drags tables into the mart's doorway as the infected climb over"></a>
-    <figcaption>Hold the mart: tables dragged into the doorways. One table and they climb over. Two together and they have to shove.</figcaption>
+    <a href="assets/shots/squad-barricade.jpg" data-zoom><img src="assets/shots/squad-barricade.jpg" loading="lazy" alt="The squad drags tables into a doorway as the infected climb over"></a>
+    <figcaption>Hold the doorway. Anything you can move can become cover.</figcaption>
   </figure>
 
-  <div class="features">
+  <div class="features three">
     <article>
-      <h3>Host in one click</h3>
-      <p>Press <b>Host game</b>. Your squad is listed for everyone online, and friends join with <b>Join</b>. The connection goes through
-        the Sleep server, so it works behind ordinary home routers and on mobile data. On the same Wi-Fi it connects you directly.</p>
+      <h3>A city to cross</h3>
+      <p>Markets, back alleys, a five-storey college, a dead subway and whatever waits across the river. Each chapter is its own fight.</p>
     </article>
     <article>
-      <h3>Pick the night you want</h3>
-      <p><b>Easy</b>: rifle, Glock, a grenade and a kit each. <b>Normal</b>: a Glock and one kit. <b>Hard</b>: a Glock with fifty rounds and
-        nothing else. Every live grenade is lit and marked on screen with its fuse burning down.</p>
+      <h3>Play it your way</h3>
+      <p>Easy, Normal or Hard. Short a player? AI squadmates take the open seats, follow your lead and pick you up when you go down.</p>
+    </article>
+    <article>
+      <h3>Enemies that adapt</h3>
+      <p>They hear gunfire, follow noise, break through doors and come at you from every side. Bosses that punish standing still.</p>
     </article>
   </div>
 
   <div class="gallery g3">
-    <a href="assets/shots/squad-store.jpg" data-zoom><img src="assets/shots/squad-store-s.jpg" loading="lazy" alt="Fighting through the aisles of the mart"></a>
-    <a href="assets/shots/squad-fight.jpg" data-zoom><img src="assets/shots/squad-fight-s.jpg" loading="lazy" alt="The squad under attack on the road"></a>
-    <a href="assets/shots/squad-down.jpg" data-zoom><img src="assets/shots/squad-down-s.jpg" loading="lazy" alt="Downed teammates crawling in the backstreets"></a>
-    <a href="assets/shots/squad-markers.jpg" data-zoom><img src="assets/shots/squad-markers-s.jpg" loading="lazy" alt="Name tags and a DOWN marker over the squad"></a>
-    <a href="assets/shots/squad-street.jpg" data-zoom><img src="assets/shots/squad-street-s.jpg" loading="lazy" alt="The squad moving up the street"></a>
-    <a href="assets/shots/lobby.jpg" data-zoom><img src="assets/shots/lobby-s.jpg" loading="lazy" alt="The squad room: pick a survivor and an outfit, ready up"></a>
+    <a href="assets/shots/squad-store.jpg" data-zoom><img src="assets/shots/squad-store-s.jpg" loading="lazy" alt="Fighting through the aisles of a store"></a>
+    <a href="assets/shots/heavyarm-charge.jpg" data-zoom><img src="assets/shots/heavyarm-charge-s.jpg" loading="lazy" alt="A hulking infected charges"></a>
+    <a href="assets/shots/squad-down.jpg" data-zoom><img src="assets/shots/squad-down-s.jpg" loading="lazy" alt="Downed teammates in the backstreets"></a>
+    <a href="assets/shots/school-hall.jpg" data-zoom><img src="assets/shots/school-hall-s.jpg" loading="lazy" alt="A dark college corridor"></a>
+    <a href="assets/shots/outer-triage.jpg" data-zoom><img src="assets/shots/outer-triage-s.jpg" loading="lazy" alt="An overrun rescue tent in a plaza"></a>
+    <a href="assets/shots/squad-street.jpg" data-zoom><img src="assets/shots/squad-street-s.jpg" loading="lazy" alt="The squad moving up a street"></a>
   </div>
 </section>
 
-<section class="chapter">
+<section id="survive" class="chapter">
+  <div class="spot">
+    <div class="spot-text">
+      <p class="eyebrow">Survive the Night</p>
+      <h2>Build it. Hold it.</h2>
+      <p class="chapter-lede">Daylight is for scavenging and building. Raise walls, stairs and watchtowers, arm the perimeter, and get
+        ready, because every night hits harder than the last.</p>
+      <ul class="ticks">
+        <li><b>Fortify freely.</b> Wood, stone, iron, palisades and sandbags, upgraded in place and built up several storeys.</li>
+        <li><b>Arm the perimeter.</b> Sentry guns, spike traps and floodlights that buy you time when it counts.</li>
+        <li><b>Escalating threats.</b> Armoured brutes, leapers and towering bosses join the horde as the nights go on.</li>
+        <li><b>Supply drops.</b> Fight your way to the flare for rare weapons and the materials to rebuild.</li>
+      </ul>
+    </div>
+    <a class="spot-pic" href="assets/shots/survive-night.jpg" data-zoom><img src="assets/shots/survive-night.jpg" loading="lazy" alt="The squad holds the cabin as tracer fire lights the night"></a>
+  </div>
+  <div class="gallery g3">
+    <a href="assets/shots/survive-cabin.jpg" data-zoom><img src="assets/shots/survive-cabin-s.jpg" loading="lazy" alt="Inside the cabin at night"></a>
+    <a href="assets/shots/survive-build.jpg" data-zoom><img src="assets/shots/survive-build-s.jpg" loading="lazy" alt="Stairs and walls built in the clearing"></a>
+    <a href="assets/shots/survive-dusk.jpg" data-zoom><img src="assets/shots/survive-dusk-s.jpg" loading="lazy" alt="The cabin at dusk"></a>
+  </div>
+</section>
+
+<section id="pvp" class="chapter dark">
+  <div class="spot flip">
+    <div class="spot-text">
+      <p class="eyebrow">Survive the Night PvP</p>
+      <h2>Squad against squad</h2>
+      <p class="chapter-lede">Two bases on opposite sides of the forest. A short window to dig in, then the shooting starts. Round
+        after round, from first light to full dark.</p>
+      <ul class="ticks">
+        <li><b>Up to 12 v 12.</b> Bring a full team or let AI fighters fill every open slot.</li>
+        <li><b>Build, then breach.</b> Fortify your base during preparation, then take the fight to theirs.</li>
+        <li><b>Your rules.</b> Score limit, round length, friendly fire and AI skill, set by the host.</li>
+      </ul>
+    </div>
+    <a class="spot-pic" href="assets/shots/pvp-dusk.jpg" data-zoom><img src="assets/shots/pvp-dusk.jpg" loading="lazy" alt="Squads trading tracer fire at dusk"></a>
+  </div>
+  <div class="gallery g2">
+    <a href="assets/shots/pvp-round.jpg" data-zoom><img src="assets/shots/pvp-round-s.jpg" loading="lazy" alt="A round about to begin"></a>
+    <a href="assets/shots/pvp-bases.jpg" data-zoom><img src="assets/shots/pvp-bases-s.jpg" loading="lazy" alt="A fortified base in the clearing"></a>
+  </div>
+</section>
+
+<section id="combat" class="chapter">
+  <div class="chapter-head">
+    <p class="eyebrow">Combat</p>
+    <h2>Every round counts</h2>
+    <p class="chapter-lede">Weapons with weight, ballistics you can read, and damage that stays where it lands.</p>
+  </div>
+  <div class="features">
+    <article>
+      <h3>A deep arsenal</h3>
+      <p>Pistols, rifles, shotguns, SMGs and marksman rifles, each with its own handling, sound and reload. Fit red dots,
+        holographic sights, magnified scopes and more.</p>
+    </article>
+    <article>
+      <h3>True to the sights</h3>
+      <p>Rounds travel, drop and slow over distance, and land where your iron sights, reticle or scope say they will.</p>
+    </article>
+    <article>
+      <h3>Physical damage</h3>
+      <p>Bodies react to every hit. Limbs come away, wounds stay visible and the fallen stay where they fell.</p>
+    </article>
+    <article>
+      <h3>Move with purpose</h3>
+      <p>Vault, roll, grab ledges, shove through crowds and throw grenades. Drag tables into doorways and make a stand.</p>
+    </article>
+  </div>
+  <div class="gallery g3">
+    <a href="assets/shots/combat-tracer.jpg" data-zoom><img src="assets/shots/combat-tracer-s.jpg" loading="lazy" alt="Tracer fire through the forest at night"></a>
+    <a href="assets/shots/gore-arm.jpg" data-zoom><img src="assets/shots/gore-arm-s.jpg" loading="lazy" alt="An infected missing an arm"></a>
+    <a href="assets/shots/squad-grenade.jpg" data-zoom><img src="assets/shots/squad-grenade-s.jpg" loading="lazy" alt="A grenade with its fuse burning"></a>
+  </div>
+</section>
+
+<section id="multiplayer" class="chapter dark">
+  <div class="chapter-head">
+    <p class="eyebrow">Multiplayer</p>
+    <h2>Bring your squad</h2>
+    <p class="chapter-lede">From a quick match to a full 24-player battle, getting into a game takes seconds.</p>
+  </div>
+  <figure class="wide room">
+    <a href="assets/shots/squad-room.jpg" data-zoom><img src="assets/shots/squad-room.jpg" loading="lazy" alt="Five survivors lined up in the squad room"></a>
+    <figcaption>The squad room: everyone's survivor, ready to go.</figcaption>
+  </figure>
+  <div class="features four">
+    <article>
+      <h3>Quick Play</h3>
+      <p>One button drops you into an open game that fits, even one already under way.</p>
+    </article>
+    <article>
+      <h3>Room codes</h3>
+      <p>Share a code and your friends are in. Rooms can be public, friends-only or invite-only.</p>
+    </article>
+    <article>
+      <h3>Parties and friends</h3>
+      <p>Add friends, form a party and stay together from one match to the next.</p>
+    </article>
+    <article>
+      <h3>Cross-play</h3>
+      <p>PC and Android players share the same games, on home connections and mobile data alike.</p>
+    </article>
+  </div>
+</section>
+
+<section id="profiles" class="chapter">
+  <div class="spot">
+    <div class="spot-text">
+      <p class="eyebrow">Profiles</p>
+      <h2>Make your survivor yours</h2>
+      <p class="chapter-lede">One account carries your look, your level and your record into every mode, on every device.</p>
+      <ul class="ticks">
+        <li><b>Coins as you play.</b> Every kill, level, win and achievement pays the moment it happens.</li>
+        <li><b>161 achievements.</b> The gold and platinum ones give a title you wear under your name.</li>
+        <li><b>Contracts and leaderboards.</b> Daily and weekly contracts, and boards for the week or all time, with everyone or just your friends.</li>
+        <li><b>Your record.</b> Kills, headshots, revives, wins and time played, tracked across every mode.</li>
+        <li><b>The Sleepy Store.</b> Outfits, hairstyles, headwear, face pieces, hair colours, banners and frames, bought with coins you earn.</li>
+        <li><b>Seen by everyone.</b> Your survivor, title, banner and frame follow you into every lobby, and a change shows at once.</li>
+      </ul>
+    </div>
+    <a class="spot-pic" href="assets/shots/profile-store.jpg" data-zoom><img src="assets/shots/profile-store.jpg" loading="lazy" alt="The profile page with the Sleepy Store open"></a>
+  </div>
+</section>
+
+<section class="chapter night">
   <div class="mosaic">
     <a class="m-big" href="assets/shots/night-road.jpg" data-zoom><img src="assets/shots/night-road.jpg" loading="lazy" alt="A dirt road out of town under the full moon"></a>
-    <a href="assets/shots/hooded-man.jpg" data-zoom><img src="assets/shots/hooded-man-s.jpg" loading="lazy" alt="The hooded man waits on the road"></a>
+    <a href="assets/shots/hooded-man.jpg" data-zoom><img src="assets/shots/hooded-man-s.jpg" loading="lazy" alt="A hooded figure waits on the road"></a>
     <a href="assets/shots/school-door.jpg" data-zoom><img src="assets/shots/school-door-s.jpg" loading="lazy" alt="A flashlight on a classroom door"></a>
-    <a href="assets/shots/canal.jpg" data-zoom><img src="assets/shots/canal-s.jpg" loading="lazy" alt="The canal settlement's catwalk at night"></a>
-    <a href="assets/shots/school-lobby.jpg" data-zoom><img src="assets/shots/school-lobby-s.jpg" loading="lazy" alt="The college lobby"></a>
-    <a href="assets/shots/outer-triage.jpg" data-zoom><img src="assets/shots/outer-triage-s.jpg" loading="lazy" alt="Outer Street: the plaza's rescue tent, overrun"></a>
-    <a href="assets/shots/night-street.jpg" data-zoom><img src="assets/shots/night-street-s.jpg" loading="lazy" alt="Street B with every lamp out"></a>
-    <a href="assets/shots/school-hall.jpg" data-zoom><img src="assets/shots/school-hall-s.jpg" loading="lazy" alt="The college corridor"></a>
-    <a href="assets/shots/house.jpg" data-zoom><img src="assets/shots/house-s.jpg" loading="lazy" alt="Home: the balcony with the aquarium"></a>
+    <a href="assets/shots/canal.jpg" data-zoom><img src="assets/shots/canal-s.jpg" loading="lazy" alt="A catwalk over the canal at night"></a>
+    <a href="assets/shots/school-lobby.jpg" data-zoom><img src="assets/shots/school-lobby-s.jpg" loading="lazy" alt="A college lobby"></a>
+    <a href="assets/shots/zombie-close.jpg" data-zoom><img src="assets/shots/zombie-close-s.jpg" loading="lazy" alt="An infected, close"></a>
+    <a href="assets/shots/night-street.jpg" data-zoom><img src="assets/shots/night-street-s.jpg" loading="lazy" alt="A street with every lamp out"></a>
+    <a href="assets/shots/house.jpg" data-zoom><img src="assets/shots/house-s.jpg" loading="lazy" alt="A balcony at night"></a>
   </div>
 </section>
 
 <section id="download" class="chapter download">
   <div class="chapter-head">
     <p class="eyebrow">Download</p>
-    <h2>Free. Updates itself.</h2>
-    <p class="chapter-lede">Install the launcher once. Each time it opens it checks for a new version and downloads only the parts of the
-      game that changed, signed so that nothing else can ever be installed. Your squad stays on the same version automatically.</p>
+    <h2>Free to play</h2>
+    <p class="chapter-lede">Install once and the game keeps itself up to date, so your whole squad is always on the same version.</p>
   </div>
   <div class="dl-cards">
     <div class="dl-card">
       <h3>Windows</h3>
       <p class="dl-meta" data-dl-meta-long="launcher">Windows 10 or 11, 64-bit</p>
       <ol>
-        <li>Download <b>SleepLauncher.exe</b> and open it. If Windows SmartScreen asks, choose <b>More info → Run anyway</b>.</li>
-        <li>Pick a drive. The game goes in its own <b>AzAz Games\Sleep</b> folder there.</li>
-        <li>Press <b>Install</b>, then <b>Play</b>. Next time, the launcher updates the game before you play.</li>
+        <li>Download and run <b>SleepLauncher.exe</b>.</li>
+        <li>Choose where to install and press <b>Install</b>.</li>
+        <li>Press <b>Play</b>. Updates arrive automatically.</li>
       </ol>
-      <a class="btn btn-primary" href="downloads/SleepLauncher.exe" data-dl="launcher"><span class="btn-big">Download the launcher</span></a>
+      <a class="btn btn-primary" href="downloads/SleepLauncher.exe" data-dl="launcher"><span class="btn-big">Download</span></a>
     </div>
     <div class="dl-card">
       <h3>Android</h3>
       <p class="dl-meta" data-dl-meta-long="android">Android 7.0 or newer</p>
       <ol>
-        <li>Download <b>Interior.apk</b> on the phone and open it.</li>
-        <li>Allow installing from your browser when Android asks.</li>
-        <li>For a new version, download the APK again from this page.</li>
-        <li>Phones and PCs play in the same squads when both are on the same version.</li>
+        <li>Download the APK on your phone and open it.</li>
+        <li>Allow the install when Android asks.</li>
+        <li>Plays with PC squads on the same version.</li>
       </ol>
       <a class="btn btn-ghost" data-dl="android" href="downloads/Interior.apk" data-href="downloads/Interior.apk"><span class="btn-big" data-apk-label>Download the APK</span></a>
     </div>
     <div class="dl-card notes">
       <h3>What's new</h3>
       <p class="dl-meta" data-game-version>Latest version</p>
-      <ul data-notes><li>Loading the release notes…</li></ul>
+      <ul data-notes><li>Loading the latest update…</li></ul>
     </div>
-  </div>
-  <div class="howto">
-    <h3>Playing with friends</h3>
-    <p>Everyone needs the same version: the launcher sees to that. One of you presses <b>Play → Host game</b>; everyone else presses
-      <b>Play</b> and then <b>Join</b> on that game. The host picks the mode and starts the mission when the squad is ready.
-      Up to five play; empty places can be filled with squad AI. <b>Esc</b> (<b>Pause</b> on a phone) brings up the pause, and
-      <b>Options</b> there changes the graphics, sound and display while the squad plays on.</p>
   </div>
 </section>
 
@@ -153,8 +319,7 @@
       <p>By Aljay Leodones · AzAz Games</p>
     </div>
     <div class="foot-small">
-      <p>Made in Godot. Fonts: Instrument Serif, Vina Sans and Familjen Grotesk (SIL Open Font License). Third-party models, sounds and
-        textures are credited in the game's licence files.</p>
+      <p>Made with Godot. Third-party models, sounds, fonts and textures are credited in the game.</p>
     </div>
   </div>
 </footer>

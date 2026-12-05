@@ -121,6 +121,18 @@ const CLIP_TIME := {"hit_front": .467, "hit_back": .467, "hit_light": .4, "hit_h
 const CLIP_SPEED := {"walk_hurt": 1.0, "walk": 1.6, "fem_walk": 1.3, "run_hurt": 3.6, "run": 5.62, "fem_run": 5.0, "hero_run": 6.2}
 const LAYER := 8
 const HITBOX := 16
+## 0.97 (swarms): in Survive and PvP (`lazy_hits`, set by them while they run) a living figure's hit boxes are not moved
+## in the physics world with every step and pose (scripts/coop/figure.gd `set_lazy_hits`): Jolt kept ~860 of them awake
+## and swept through its broadphase every step though nothing living ever bumps into them. They are put where the figure
+## is drawn the moment anything is about to look for them: every round, sight line and ping that can meet HITBOX calls
+## `hits_near_line` first (InteriorSurfaces.seen_ray does it for all that go through it). The figure's own body (a .25 m
+## capsule, moved every step anyway) carries HIT_NEAR, which nothing collides with; the line finds every one within
+## NEAR_REACH of it (a crawler's head is 1.8 m from its feet) and has each put its hit boxes in place.
+const HIT_NEAR := 1 << 23
+const NEAR_REACH := 2.2
+static var lazy_hits := false
+static var _near_q: PhysicsShapeQueryParameters3D
+static var _near_shape: CapsuleShape3D
 const RENDER_LAYER := 1024
 const MASS := 68.0
 const GRAVITY := 14.0
@@ -504,7 +516,7 @@ static func _load_shared() -> void:
 static func _stream(key: String) -> AudioStream:
 	if not _streams.has(key):
 		var path := SOUND_DIR + key + ".ogg"
-		_streams[key] = load(path) if ResourceLoader.exists(path) else null
+		_streams[key] = InteriorQuickSound.of(load(path)) if ResourceLoader.exists(path) else null
 	return _streams[key]
 
 ## One hit box per main bone: a capsule down the bone, hung from the one above by a cone joint.
@@ -580,6 +592,28 @@ static func build_ragdoll(skeleton: Skeleton3D, who: Object, out: Dictionary, on
 		sim.add_child(body)
 		out[bone] = body
 	return sim
+
+## 0.97: before a line from `a` to `b` is cast against HITBOX: every living figure near it puts its hit boxes where it is
+## drawn (`tell_hits`), so the line meets them exactly as it would have met boxes moved with every step and pose.
+static func hits_near_line(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3) -> void:
+	if not lazy_hits or space == null:
+		return
+	if _near_q == null:
+		_near_shape = CapsuleShape3D.new()
+		_near_shape.radius = NEAR_REACH
+		_near_q = PhysicsShapeQueryParameters3D.new()
+		_near_q.shape = _near_shape
+		_near_q.collision_mask = HIT_NEAR
+	var d := b - a
+	var l := d.length()
+	var y := d / l if l > .001 else Vector3.UP
+	var x := y.cross(Vector3.UP if absf(y.y) < .9 else Vector3.RIGHT).normalized()
+	_near_shape.height = l + NEAR_REACH * 2.0
+	_near_q.transform = Transform3D(Basis(x, y, x.cross(y)), (a + b) * .5)
+	for r: Dictionary in space.intersect_shape(_near_q, 256):
+		var f: Object = r.get("collider")
+		if f != null and f.has_method("tell_hits"):
+			f.tell_hits()
 
 ## The hit boxes' bodies, for a round that has gone through to leave out.
 func hit_rids() -> Array[RID]:

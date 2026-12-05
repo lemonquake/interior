@@ -7,6 +7,9 @@ extends Node
 
 const MAIN := "res://main.tscn"
 const MANIFEST := "res://assets/boot_manifest.json"
+## 1.00: this PC's own thread model for the renderer, written by `_render_thread_guard` only when the game finds itself
+## on OpenGL (project.godot `application/config/project_settings_override` reads it at start).
+const RENDER_FILE := "user://render_thread.cfg"
 
 var _screen: InteriorLoadingScreen
 var _pending: Array[String] = []
@@ -16,8 +19,42 @@ var _main_done := false
 var _asked := false
 var _stall_at := 0
 
+## 1.00: on Windows the renderer draws on its own thread (project.godot `driver/threads/thread_model.windows=2`). Godot
+## 4.7.2 does that with Vulkan and D3D12; with OpenGL it can crash (the suite's phone_coop on a PC did). A PC without
+## either falls back to OpenGL by itself: then the old way (one thread) is written into RENDER_FILE and the game starts
+## again, once; from then on it starts the old way. The next start on Vulkan or D3D12 removes the file. Nothing is
+## shown. (The engine keeps its own arguments, `--render-thread` among them, from `OS.get_cmdline_args()`, so the
+## start again names the renderer itself.) True when this start is being replaced by the new one.
+func _render_thread_guard() -> bool:
+	if InteriorLoadClock.booted or OS.get_name() != "Windows":
+		return false
+	if RenderingServer.get_rendering_device() != null:
+		if FileAccess.file_exists(RENDER_FILE):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(RENDER_FILE))
+		return false
+	if int(ProjectSettings.get_setting_with_override("rendering/driver/threads/thread_model")) != 2:
+		return false
+	var file := FileAccess.open(RENDER_FILE, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string("[rendering]\n\ndriver/threads/thread_model.windows=1\n")
+	file.close()
+	print("BOOT render thread: OpenGL, the old way written to %s; starting again" % RENDER_FILE)
+	var again := PackedStringArray(["--rendering-method", "gl_compatibility"])
+	if OS.has_feature("editor"):
+		again.append_array(["--path", ProjectSettings.globalize_path("res://")])
+	again.append_array(OS.get_cmdline_args())
+	# (Started here, then this one ends at once: nothing is loaded or saved yet at this point, and the engine's own
+	# shutdown on OpenGL with the renderer on its own thread is never needed.)
+	if OS.create_process(OS.get_executable_path(), again) <= 0:
+		return false
+	OS.kill(OS.get_process_id())
+	return true
+
 func _ready() -> void:
 	InteriorLoadClock.mark("boot: engine up")
+	if _render_thread_guard():
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--render-size="):

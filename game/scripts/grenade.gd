@@ -44,6 +44,9 @@ var _model: PackedScene
 var _fire_material: StandardMaterial3D
 var _smoke_material: StandardMaterial3D
 var _scorch: ImageTexture
+var _burst_mats := {}
+const SOOT := Color(.12, .09, .07)
+const SPARK := Color(1.0, .7, .3)
 var _bang: AudioStream
 var _far: AudioStream
 var _effects: Array = []
@@ -70,6 +73,9 @@ func setup(main_node: Node) -> void:
 	_fire_material = _flipbook("explosion_albedo.png", "explosion_emit.png")
 	_smoke_material = _flipbook("smoke_albedo.png", "")
 	_scorch = _make_scorch()
+	# 0.91: their shaders built now (asking for the material builds it) and kept while these live: the cards'
+	# copies and every later burst share them, and the first blast of a game does not stop a frame to make them.
+	for m: Material in [_fire_material, _smoke_material, _burst_material(SOOT, false), _burst_material(SPARK, true), _hot_material()]: m.get_rid()
 
 func give(amount: int) -> void:
 	count = clampi(count + amount, 0, 20)
@@ -216,7 +222,7 @@ func _physics_process(delta: float) -> void:
 			var at := body.global_position
 			_live.erase(g)
 			body.queue_free()
-			_explode(at, true)
+			_explode(at, true, str(g.id))
 			_send_boom(at, str(g.id))
 		elif float(g.fuse) <= -3.0:
 			# Someone else's that we never heard go off: gone.
@@ -235,7 +241,7 @@ func remote_boom(id: String, at: Vector3) -> void:
 			if is_instance_valid(g.body):
 				(g.body as Node).queue_free()
 			_live.erase(g)
-	_explode(at, false)
+	_explode(at, false, id)
 
 func remote_throw(id: String, from: Vector3, velocity: Vector3, fuse: float) -> void:
 	_spawn(id, from, velocity, fuse, false)
@@ -270,7 +276,7 @@ func _shout() -> void:
 # ---------------------------------------------------------------- the blast
 
 ## `mine`: this game threw it, so this game decides what it does to the infected (and tells the host in co-op).
-func _explode(at: Vector3, mine: bool) -> void:
+func _explode(at: Vector3, mine: bool, id := "") -> void:
 	_visuals(at)
 	_sound(at)
 	_shake(at)
@@ -281,11 +287,15 @@ func _explode(at: Vector3, mine: bool) -> void:
 	if senses != null and is_instance_valid(senses):
 		(senses as InteriorSenses).noise(at, 140.0, "explosion")
 	if mine:
+		var rewards := get_node_or_null(^"/root/Rewards")
+		if rewards != null: rewards.grenade_blew()
 		_hurt_zombies(at)
 	# 0.53: on the host, whoever threw it: fuel drums close to it go up (scripts/coop/heavyarm.gd).
 	var coop: Node = main.get("coop")
 	if coop != null and bool(coop.get("active")) and multiplayer.is_server() and coop.get("mission") != null:
 		coop.mission.boom(at)
+		# 0.88 (PvP): whose it was ("<who>:<n>"): the host weighs what it does to whom.
+		if coop.mission.has_method("boom_by"): coop.mission.boom_by(at, int(id.get_slice(":", 0)) if id != "" else multiplayer.get_unique_id())
 
 ## 0.53: something else went up (a drum of fuel at PILCST's rear gate): the same fire, smoke, bang and shake, glass
 ## and loose things, and this game's own player takes the blast. Nothing is done to the infected here (the host does).
@@ -509,8 +519,8 @@ func _visuals(at: Vector3) -> void:
 	var fade := flash.create_tween()
 	fade.tween_property(flash, "light_energy", 0.0, .35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
 	fade.tween_callback(flash.queue_free)
-	_burst(at, 34, Color(.12, .09, .07), Vector2(.04, .09), 3.0, 11.0, 1.4, false)
-	_burst(at, 28, Color(1.0, .7, .3), Vector2(.02, .03), 9.0, 22.0, .5, true)
+	_burst(at, 34, SOOT, Vector2(.04, .09), 3.0, 11.0, 1.4, false)
+	_burst(at, 28, SPARK, Vector2(.02, .03), 9.0, 22.0, .5, true)
 	var ground: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .4, at + Vector3.DOWN * 2.0, WALLS | 4))
 	if not ground.is_empty():
 		var scorch := Decal.new()
@@ -541,16 +551,7 @@ func _burst(at: Vector3, amount: int, colour: Color, size: Vector2, speed_min: f
 	p.lifetime = life
 	var quad := QuadMesh.new()
 	quad.size = Vector2(size.y, size.y)
-	var m := StandardMaterial3D.new()
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if glow else BaseMaterial3D.SHADING_MODE_PER_VERTEX
-	m.albedo_color = colour
-	m.vertex_color_use_as_albedo = true
-	if glow:
-		m.emission_enabled = true
-		m.emission = colour
-		m.emission_energy_multiplier = 6.0
-	quad.material = m
+	quad.material = _burst_material(colour, glow)
 	p.mesh = quad
 	p.direction = Vector3.UP
 	p.spread = 80.0
@@ -566,6 +567,24 @@ func _burst(at: Vector3, amount: int, colour: Color, size: Vector2, speed_min: f
 	p.global_position = at + Vector3.UP * .15
 	p.emitting = true
 	get_tree().create_timer(life + .2, false).timeout.connect(p.queue_free)
+
+## 0.91: one material per kind of burst, kept for the whole game. A material made new for every blast was freed with
+## its particles, and its shader with it: every blast built and compiled its shaders again (22-50 ms in one frame).
+func _burst_material(colour: Color, glow: bool) -> StandardMaterial3D:
+	var key := "%s %s" % [colour.to_html(), glow]
+	var m: StandardMaterial3D = _burst_mats.get(key)
+	if m != null: return m
+	m = StandardMaterial3D.new()
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if glow else BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	m.albedo_color = colour
+	m.vertex_color_use_as_albedo = true
+	if glow:
+		m.emission_enabled = true
+		m.emission = colour
+		m.emission_energy_multiplier = 6.0
+	_burst_mats[key] = m
+	return m
 
 static func _make_scorch() -> ImageTexture:
 	var size := 128

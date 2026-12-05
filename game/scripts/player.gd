@@ -69,10 +69,19 @@ const TAP_TIME := 0.28
 ## off to]. Set by whatever builds them (scripts/coop/school.gd). Facing it and pushing forward climbs, back climbs down.
 static var ladders: Array = []
 const LADDER_SPEED := 2.1
+## 0.95: Jump on a ladder (`_ladder_jump`): off it, out from the rungs (LADDER_PUSH out, LADDER_PUSH_UP up), not taken
+## hold of again for LADDER_REGRAB; or, pushing on up, a bound up the rungs (LADDER_HOP_SPEED for LADDER_HOP_TIME) or a
+## vault over the top when the hands reach it.
+const LADDER_PUSH := 2.6
+const LADDER_PUSH_UP := 3.2
+const LADDER_REGRAB := .6
+const LADDER_HOP_SPEED := 4.6
+const LADDER_HOP_TIME := .24
 var on_ladder := false
 ## 0.68: the ladder being climbed over the top (its step-off may lie outside its volume: the hospital's duct).
 var _carry: Array = []
 var _ladder_off := 0.0
+var _ladder_hop := 0.0
 
 var camera: Camera3D
 var held: InteriorObject
@@ -800,11 +809,22 @@ func _ladder(axis: Vector2, direction: Vector3, delta: float) -> bool:
 		if toward < .45 or axis.length() < .2:
 			return false
 		on_ladder = true
+		_ladder_hop = 0.0
+	# 0.87: a ladder with nowhere to step off at its top (Survive the Night's, up a wall with nothing beyond): held
+	# there, eyes over the top.
+	var no_off := found.size() > 2 and not (found[2] as Vector3).is_finite()
+	# 0.95: Jump on the rungs (not while being carried over the top).
+	if _jump_buffer > 0.0 and _carry.is_empty() and _ladder_jump(found, into, axis, direction, no_off and global_position.y >= top - .05, delta):
+		return true
+	_ladder_hop = maxf(0.0, _ladder_hop - delta)
 	# Looking down the hatch, forward goes down.
 	var climb := -axis.y
 	if camera != null and -camera.global_basis.z.y < -.45:
 		climb = -climb
-	if not _carry.is_empty() or (global_position.y >= top - .05 and climb > .1):
+	# (0.95: a bound up the rungs, whatever the keys say.)
+	if _ladder_hop > 0.0: climb = LADDER_HOP_SPEED / LADDER_SPEED
+	if no_off and global_position.y >= top - .05 and climb > 0.0: climb = 0.0
+	if not _carry.is_empty() or (not no_off and global_position.y >= top - .05 and climb > .1):
 		_carry = found
 		# Over the top: up and onto the floor beside the hatch.
 		var off: Vector3 = found[2]
@@ -829,6 +849,8 @@ func _ladder(axis: Vector2, direction: Vector3, delta: float) -> bool:
 		return false
 	# Held to the rungs: up and down only, drawn onto the ladder's line (through the hatch without catching its edge).
 	var line := Vector3(box.get_center().x, global_position.y, box.end.z - .45)
+	# 0.85: a ladder that faces any way (Survive the Night's built ladders) gives the line it is climbed on.
+	if found.size() > 3: line = Vector3((found[3] as Vector3).x, global_position.y, (found[3] as Vector3).z)
 	global_position = global_position.lerp(line, 1.0 - exp(-10.0 * delta))
 	velocity = Vector3.UP * climb * LADDER_SPEED
 	move_and_slide()
@@ -836,6 +858,103 @@ func _ladder(axis: Vector2, direction: Vector3, delta: float) -> bool:
 	update_target()
 	update_hold(delta)
 	return true
+
+## 0.95 (the owner: "Allow the player to Jump when climbing a ladder. Can jump to get out of the ladder or jump up
+## forward to vault"). Jump on the rungs:
+## - pushing on up (Forward, the look at the rungs): over the top when the hands reach it (`_ladder_vault`: onto it, or
+##   over a wall to the ground beyond), else a bound up the rungs (and over onto the step-off at the top, as a climb is);
+##   at the top of one with nowhere to step off and nothing to vault, a strain and nothing more;
+## - else (no keys, Back, the look away from the rungs, sideways): off it, out from the rungs (the way the keys point
+##   when that is away from them), falling free, the ladder not taken hold of again for LADDER_REGRAB.
+## The view stays upright throughout. True when the tick is done (the body moved here, or a vault begun).
+func _ladder_jump(found: Array, into: Vector3, axis: Vector2, direction: Vector3, held_at_top: bool, delta: float) -> bool:
+	_jump_buffer = 0.0
+	var flat_in := Vector3(into.x, 0.0, into.z)
+	flat_in = flat_in.normalized() if flat_in.length_squared() > .0001 else -global_basis.z
+	var look := -global_basis.z
+	look.y = 0.0
+	var at_rungs := look.length_squared() > .01 and look.normalized().dot(flat_in) > .3 \
+		and (camera == null or -camera.global_basis.z.y > -.6)
+	if axis.y < -.3 and at_rungs:
+		var off: Vector3 = found[2] if found.size() > 2 else Vector3.INF
+		if not off.is_finite() and _ladder_vault(flat_in):
+			return true
+		if held_at_top:
+			# Nothing to go over to: the arms strain, the eye dips.
+			jolt(.006)
+			_landing_velocity = minf(_landing_velocity, -.25)
+			return false
+		_ladder_hop = LADDER_HOP_TIME
+		_landing_velocity = minf(_landing_velocity, -.15)
+		return false
+	var away := -flat_in
+	if direction.length_squared() > .01:
+		var d := direction.normalized()
+		if d.dot(away) > -.1:
+			away = (d + away * .6).normalized()
+	on_ladder = false
+	_carry = []
+	_ladder_hop = 0.0
+	_ladder_off = LADDER_REGRAB
+	_hang_wait = maxf(_hang_wait, .35)
+	_coyote_left = 0.0
+	velocity = away * LADDER_PUSH + Vector3.UP * LADDER_PUSH_UP * (1.0 - .3 * limp)
+	# The legs push off: the eye dips a little first.
+	_landing_velocity = minf(_landing_velocity, -.18)
+	move_and_slide()
+	_update_camera(delta, false)
+	update_target()
+	update_hold(delta)
+	return true
+
+## 0.95: from the rungs, the top in the hands' reach ahead (`flat_in`, toward the rungs): up onto it or over it by the
+## hang's own rules (`_ledge_at` for the edge, `_hang_plan` for what the body can do there: room to stand or crouch,
+## never onto a roof or the world's edges, never over a wall with a long fall behind it). The edge is looked for from
+## the rungs a little lower each time (at a ladder's top the wall's top is at the feet). True when the climb began.
+func _ladder_vault(flat_in: Vector3) -> bool:
+	if not mantle_enabled or downed or is_instance_valid(held) or is_pulling() or hands_busy:
+		return false
+	var feet := global_position
+	for k in 7:
+		var l := _ledge_at(feet - Vector3.UP * (.35 * k), flat_in)
+		if l.is_empty():
+			continue
+		var ty := float(l.top)
+		if ty < feet.y - .4:
+			return false
+		var hang_feet: Vector3 = (l.edge as Vector3) + (l.normal as Vector3) * HANG_GAP - Vector3.UP * HANG_DROP
+		var plan := _hang_plan(l, hang_feet)
+		if plan.is_empty():
+			return false
+		var height := clampf(ty - feet.y, .3, 2.0)
+		var surface := InteriorSurfaces.at((l.edge as Vector3) + Vector3.UP * .05, get_tree())
+		var side := 1.0 if randf() < .5 else -1.0
+		on_ladder = false
+		_carry = []
+		_ladder_hop = 0.0
+		_ladder_off = LADDER_REGRAB
+		mantling = true
+		velocity = Vector3.ZERO
+		var into := -(l.normal as Vector3)
+		if String(plan.kind) == "up":
+			_mantle = {"from": feet, "to": plan.to, "top": ty, "height": height, "over": false, "t": 0.0,
+				"time": (.7 + .1 * height) * (1.0 + .55 * limp), "side": side, "planted": true, "surface": surface, "into": into, "hang": true}
+			if not bool(plan.stands):
+				crouching = true
+				_capsule.height = CROUCH_HEIGHT
+				_collision.position.y = CROUCH_HEIGHT * .5
+		else:
+			_mantle = {"from": feet, "to": plan.to, "top": ty, "height": height, "over": true, "t": 0.0,
+				"time": (.85 + .15 * float(plan.thick)) * (1.0 + .55 * limp), "side": side, "planted": true, "surface": surface,
+				"into": into, "hang": true, "past": plan.past, "low": float(plan.low)}
+			crouching = true
+			_capsule.height = CROUCH_HEIGHT
+			_collision.position.y = CROUCH_HEIGHT * .5
+		# The hands come down on the top.
+		stepped.emit(String(surface), .4)
+		jolt(.005)
+		return true
+	return false
 
 ## 0.26: a low lip the feet should simply step over (the 7 cm edge where the balcony stair meets its landing, the
 ## end of a ramp, a kerb, a door sill). move_and_slide only rides over one with momentum: arriving slowly, or

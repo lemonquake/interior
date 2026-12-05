@@ -1,5 +1,11 @@
 extends Node
 const Mission := preload("res://scripts/coop/mission.gd")
+## 0.85: the second mode (scripts/coop/survive/survive.gd: a mission like the others to everything else here).
+const Survive := preload("res://scripts/coop/survive/survive.gd")
+## 0.88: the third: Survive the Night PvP, two sides of up to twelve since 0.89 (scripts/coop/survive/pvp.gd), and its squad AI.
+const Pvp := preload("res://scripts/coop/survive/pvp.gd")
+const PvpBots := preload("res://scripts/coop/survive/pvp_bots.gd")
+const Career := preload("res://scripts/coop/survive/career.gd")
 const Markers := preload("res://scripts/world_markers.gd")
 ## 0.58: a teammate's tag at full health, and in the red (Mission.CRITICAL_HP and under).
 const TAG_COLOUR := Color(.92,.95,1.0,.92)
@@ -8,6 +14,9 @@ const Figure := preload("res://scripts/coop/figure.gd")
 const Bots := preload("res://scripts/coop/bots.gd")
 const SquadPose := preload("res://scripts/coop/squad_pose.gd")
 const SquadHolds := preload("res://scripts/coop/gun_holds.gd")
+const Watch := preload("res://scripts/coop/watch.gd")
+## 0.94: down, watching a teammate (watch.gd).
+var watch: Node
 const Voices := preload("res://scripts/coop/voices.gd")
 const LobbyNet := preload("res://scripts/coop/lobby_net.gd")
 const LobbyUI := preload("res://scripts/coop/lobby_ui.gd")
@@ -66,6 +75,7 @@ var network_ready := {}
 var bots
 var voices
 var _avatar_text := {}
+var _avatar_key := {}
 ## 0.41: one number every peer builds Store Road from (dead lamps, lit windows, who stands where).
 var run_seed := 5849
 ## 0.41: a line of advice now and then at the bottom of the screen (local): shown once each, the ones that fit
@@ -115,6 +125,51 @@ var chat_input: LineEdit
 ## too), the game mode the host picked, and the held keys: F (a healthkit on yourself), G (put the weapon down).
 var harmless := false
 var mode := "normal"
+## 0.85: which game the host picked in the room: the missions, or Survive the Night.
+var kind := "mission"
+const KINDS := {"mission": {"label": "MISSION", "title": "OLIVAR FAMILY MART", "listing": "Olivar Family Mart"},
+	"survive": {"label": "SURVIVE THE NIGHT", "title": "SURVIVE THE NIGHT", "listing": "Survive the Night"},
+	"pvp": {"label": "SURVIVE THE NIGHT PVP", "title": "SURVIVE THE NIGHT PVP", "listing": "Survive the Night PvP"}}
+## 0.88 (PvP): the host's settings, and what each can be set to (the room's SETTINGS panel).
+const SIDE_NAMES := ["NORTH", "SOUTH"]
+const SIDE_COLOURS := [Color(.38, .68, 1.0), Color(1.0, .5, .2)]
+## (The name tags' tint, each side's colour lightened: worked out once.)
+static var SIDE_TAGS := [Color(SIDE_COLOURS[0].lightened(.45), .9), Color(SIDE_COLOURS[1].lightened(.45), .9)]
+const SIDE_OUTFITS := ["tactical", "flannel"]
+const RULES := {
+	"score": ["Score limit", [5, 10, 20, 30], 10], "time": ["Round time limit", [120, 180, 300, 420, 600], 300],
+	"prep": ["Preparation", [15, 30, 60, 90], 30], "size": ["Players a team", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 5],
+	"skill": ["AI skill", [0, 1, 2, 3], 1], "ff": ["Friendly fire", [0, 1], 0], "loot": ["Forest loot", [0, 1, 2], 1],
+}
+var rules := default_rules()
+static func default_rules() -> Dictionary:
+	var out := {}
+	for k: String in RULES: out[k] = RULES[k][2]
+	return out
+
+static func rule_text(k: String, v: int) -> String:
+	match k:
+		"score": return "First to %d" % v
+		"time": return "%d min" % (v / 60) if v % 60 == 0 else "%d s" % v
+		"prep": return "%d s" % v
+		"size": return "%d v %d" % [v, v]
+		"skill": return ["Easy", "Normal", "Hard", "Expert"][clampi(v, 0, 3)]
+		"ff": return "On" if v == 1 else "Off"
+		"loot": return ["Scarce", "Normal", "Plenty"][clampi(v, 0, 2)]
+	return str(v)
+
+## How many the room holds in this game.
+func max_team() -> int: return int(rules.size) * 2 if kind == "pvp" else 5
+
+func char_of(id: int) -> String: return NAMES[int(team[id].slot) % NAMES.size()] if team.has(id) else NAMES[0]
+
+func side_of(id: int) -> int: return int(team[id].get("side", 0)) if team.has(id) else 0
+
+func side_count(side: int, humans_only := false) -> int:
+	var n := 0
+	for id: int in team:
+		if int(team[id].get("side", 0)) == side and not (humans_only and is_bot(id)): n += 1
+	return n
 const MODES := {
 	"easy": {"label": "EASY", "about": "Rifle (100) and Glock (60), a frag grenade and a healthkit each.", "pistol": 60, "rifle": 100, "grenades": 1, "kits": 1},
 	"normal": {"label": "NORMAL", "about": "Glock (65) and a healthkit each.", "pistol": 65, "rifle": 0, "grenades": 0, "kits": 1},
@@ -127,12 +182,18 @@ var _g_dropped := false
 
 func setup(parent) -> void:
 	main = parent
+	watch = Watch.new()
+	watch.setup(self)
+	add_child(watch)
 	# 0.64 (owner): a phone's squad game starts on Easy.
 	if main.mobile: mode = "easy"
 	_load_look()
+	Account.changed.connect(_account_changed)
+	Account.live_event.connect(_live_event)
 	lobby = LobbyNet.new()
 	lobby.name = "LobbyNet"
 	add_child(lobby)
+	_name_from_account()
 	lobby.message.connect(_lobby_message)
 	relay = Relay.new()
 	relay.name = "Relay"
@@ -145,7 +206,10 @@ func setup(parent) -> void:
 	multiplayer.peer_disconnected.connect(_lost_peer)
 	multiplayer.connected_to_server.connect(_connected)
 	multiplayer.connection_failed.connect(_failed.bind("Couldn’t reach the host. Try again in a moment: their game may have just closed."))
-	multiplayer.server_disconnected.connect(_failed.bind("The host left the game."))
+	multiplayer.server_disconnected.connect(func():
+		_lost_connection = true
+		_failed("The host left the game."))
+	_rejoin_after_reload.call_deferred()
 
 func page() -> void:
 	main._show_menu("multiplayer")
@@ -193,7 +257,7 @@ func display_name(id: int) -> String:
 	if not team.has(id): return "?"
 	var p: Dictionary = team[id]
 	var n := str(p.get("name", ""))
-	if n.is_empty() or is_bot(id): n = NAMES[int(p.slot)] + (" (AI)" if is_bot(id) else "")
+	if n.is_empty() or is_bot(id): n = NAMES[int(p.slot) % NAMES.size()] + (" %d" % (int(p.slot) / NAMES.size() + 1) if int(p.slot) >= NAMES.size() else "") + (" (AI)" if is_bot(id) else "")
 	return n
 
 ## How many players the host is still waiting on (not ready, or still connecting).
@@ -385,13 +449,24 @@ func _upnp_close() -> void:
 ## What the lobby shows of us: our state, and the game when we host one.
 func _publish_game() -> void:
 	if lobby == null: return
+	_room_dirty = true
 	if peer == null:
 		lobby.set_state("menu")
+		Account.set_presence("menu")
 		return
 	if not multiplayer.is_server():
 		lobby.set_state("in a game" if active else "in a lobby")
+		Account.set_presence("playing" if active else "lobby", kind, str(KINDS[kind].listing), joined_code)
 		return
-	var g := {"mission": "Olivar Family Mart", "p": humans(), "b": team.size() - humans(), "st": "playing" if active else "lobby",
+	var g := _listing()
+	# 0.89: a room for friends or by invite only is on the Sleep server (by its code), not in everyone's list.
+	lobby.set_state("in a game" if active else "hosting", g if room_privacy == "public" else {})
+	Account.set_presence("playing" if active else "hosting", kind, str(KINDS[kind].listing), room_code if room_privacy != "invite" else "")
+
+## Where this game can be reached (the listing others join from), as the lobby and the Sleep server show it.
+func _listing() -> Dictionary:
+	var g := {"mission": str(KINDS[kind].listing), "kind": kind, "max": max_team(), "p": humans(), "b": team.size() - humans(), "st": "playing" if active else "lobby",
+		"dropin": dropin_open(),
 		"lan": LobbyNet.lan_addresses(), "lport": PORT}
 	if relay != null and relay.is_open():
 		g["ip"] = relay.public_ip
@@ -401,12 +476,14 @@ func _publish_game() -> void:
 	elif not public_endpoint.is_empty():
 		g["ip"] = public_endpoint.ip
 		g["port"] = PORT if _upnp_port else int(public_endpoint.port)
-	lobby.set_state("in a game" if active else "hosting", g)
+	g["lid"] = lobby.id
+	return g
 
 ## A game from the list: the same router as the host means its home address; otherwise tell the host where the
 ## internet sees us (STUN), so it sends a few packets our way and our router lets its answer in, then connect.
 func join_listing(g: Dictionary) -> void:
 	if peer != null: return
+	_joined_listing = g.duplicate()
 	if not g.get("same_version", true):
 		note("That game runs a different version. Both of you need the same build.")
 		return
@@ -501,28 +578,50 @@ func _notification(what: int) -> void:
 
 const LOOK_CFG := "user://coop_look.cfg"
 
+## 0.89: the look is the account's (scripts/account/account.gd; changed on the Profile page, not in the room). The old
+## user://coop_look.cfg is only read once, to dress a new account in what the player wore before.
 func _load_look() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load(LOOK_CFG) != OK:
-		return
-	preferred = clampi(int(cfg.get_value("look", "character", 0)), 0, NAMES.size() - 1)
-	custom_outfit = Figure.valid_outfit(str(cfg.get_value("look", "outfit", "default")))
-	custom_hair = Figure.valid_hair(str(cfg.get_value("look", "hair", "default")))
-	custom_hair_color = clampi(int(cfg.get_value("look", "hair_color", 0)), 0, Figure.HAIR_COLORS.size() - 1)
+	var l: Dictionary = Account.look()
+	preferred = clampi(int(l.get("character", 0)), 0, NAMES.size() - 1)
+	custom_outfit = Figure.valid_outfit(str(l.get("outfit", "default")))
+	custom_hair = Figure.valid_hair(str(l.get("hair", "default")))
+	custom_hair_color = clampi(int(l.get("hair_color", 0)), 0, Figure.HAIR_COLORS.size() - 1)
+
+## 0.89: the name everyone sees is the account's (or the guest's): the lobby and the room carry it.
+func _name_from_account() -> void:
+	if lobby == null or not Account.ready_to_play(): return
+	var n := LobbyNet.clean_name(Account.display_name())
+	if n.length() >= 2 and n != lobby.player_name:
+		lobby.player_name = n
+		lobby.announce()
+
+## (0.94: compared with the look last sent, not the one a moment before: a title chosen, a level reached on the
+## Profile page changed the account before this heard of it, and never went to the room.)
+var _pushed_look := ""
+func _account_changed() -> void:
+	_name_from_account()
+	_load_look()
+	if JSON.stringify(current_look()) != _pushed_look: _push_my_look()
 
 func _save_look() -> void:
-	var cfg := ConfigFile.new()
-	cfg.set_value("look", "character", preferred)
-	cfg.set_value("look", "outfit", custom_outfit)
-	cfg.set_value("look", "hair", custom_hair)
-	cfg.set_value("look", "hair_color", custom_hair_color)
-	cfg.save(LOOK_CFG)
+	Account.set_look({"character": preferred, "outfit": custom_outfit, "hair": custom_hair, "hair_color": custom_hair_color})
 
+## What the others see of this player: the whole look, the account (its id: pictures, profiles, recent players), the
+## picture's version and the level.
 func current_look() -> Dictionary:
-	return {"outfit": custom_outfit, "hair": custom_hair, "hair_color": custom_hair_color}
+	var l: Dictionary = Account.look()
+	return {"outfit": custom_outfit, "hair": custom_hair, "hair_color": custom_hair_color, "rank": Account.level() if Account.signed() else Career.rank(),
+		"head": str(l.get("head", "")), "face": str(l.get("face", "")), "frame": str(l.get("frame", "rust")),
+		"banner": str(l.get("banner", "street")), "acc": Account.account_id(), "pic": Account.picture_ver(),
+		"title": Rewards.title() if Account.signed() else ""}
 
 func _sync_my_look() -> void:
 	_save_look()
+	_push_my_look()
+
+## The look changed (here or on the Profile page): the preview and the host's team table follow.
+func _push_my_look() -> void:
+	_pushed_look = JSON.stringify(current_look())
 	_refresh_preview()
 	if peer != null and not active:
 		if multiplayer.is_server():
@@ -675,7 +774,7 @@ func _refresh_preview() -> void:
 	var slot_idx := preferred
 	if peer != null and team.has(local_id()):
 		slot_idx = int(team[local_id()].slot)
-	var who: String = NAMES[clampi(slot_idx, 0, NAMES.size() - 1)]
+	var who: String = NAMES[maxi(slot_idx, 0) % NAMES.size()]
 	var fig := Figure.new()
 	_preview_pivot.add_child(fig)
 	fig.setup(Figure.asset_for(who, custom_outfit), Vector3.ZERO, "", false)
@@ -762,7 +861,7 @@ func draw_roster() -> void:
 		var hair_k := str(p.get("hair", "default"))
 		if out_k != "default" or hair_k != "default":
 			look_txt = "   [%s, %s]" % [_outfit_label(out_k), _hair_label(hair_k)]
-		rows.append(NAMES[p.slot] + tag + look_txt)
+		rows.append(NAMES[int(p.slot) % NAMES.size()] + tag + look_txt)
 	roster_label.text = "Team   %d / 5\n"%team.size()+"\n".join(rows)
 
 func note(message: String) -> void:
@@ -776,7 +875,8 @@ var host_port := int(OS.get_environment("SLEEP_COOP_PORT")) if OS.get_environmen
 
 func host() -> void:
 	var transport := ENetMultiplayerPeer.new()
-	if transport.create_server(host_port,4,6)!=OK:
+	# (0.89: room for PvP's twenty-three others, 12 v 12; the other games' five are kept by `enroll`.)
+	if transport.create_server(host_port,MAX_PLAYERS-1,6)!=OK:
 		note("Couldn’t host on UDP port %d. Another game may be using it." % host_port)
 		return
 	peer = transport
@@ -790,6 +890,7 @@ func join_game() -> void:
 	if address.is_empty():
 		note("Enter the host’s IP address first.")
 		return
+	_joined_address = address
 	var transport := ENetMultiplayerPeer.new()
 	if transport.create_client(address,host_port,6)!=OK:
 		note("Couldn’t open that address.")
@@ -803,17 +904,21 @@ func join_game() -> void:
 func _connected() -> void:
 	deadline = 0
 	enroll.rpc_id(1,preferred,current_look(),lobby.player_name if lobby!=null else "")
+	# 0.89: the party's leader brings the party along.
+	if joined_code != "" and Account.party_leader(): Account.party_to_room(joined_code)
 	note("You’re in. Ready up when you’re set; the host starts the mission.")
 	_publish_game()
 
 func _new_peer(id: int) -> void:
-	if peer!=null and multiplayer.is_server() and active: peer.disconnect_peer(id)
+	if peer!=null and multiplayer.is_server() and active and not dropin_open(): peer.disconnect_peer(id)
 
 func _lost_peer(id: int) -> void:
 	if peer==null or not multiplayer.is_server(): return
 	network_ready.erase(id)
 	if active and mission!=null and mission.stage>=Mission.OVER: return
 	if team.has(id) and not active: party_line.rpc("", "%s left the squad." % display_name(id))
+	# 0.94 (PvP): an AI takes the place of a player whose connection went mid-game (their side stays whole).
+	if active and mission!=null and mission.has_method("stand_in"): mission.stand_in(id)
 	team.erase(id)
 	if not active: roster.rpc(team)
 	draw_roster()
@@ -831,8 +936,17 @@ func _failed(message: String) -> void:
 		page()
 
 func end_session() -> void:
+	if active and not last_results: _report_game("quit")
+	# 0.94: the others are told the game is closed on purpose (so their results don't offer to rejoin it).
+	if peer != null and multiplayer.is_server() and multiplayer.get_peers().size() > 0:
+		host_closing.rpc()
+		if peer is ENetMultiplayerPeer and (peer as ENetMultiplayerPeer).host != null: (peer as ENetMultiplayerPeer).host.flush()
 	_close_chat()
-	if peer != null and multiplayer.is_server(): _upnp_close()
+	if peer != null and multiplayer.is_server():
+		_upnp_close()
+		if room_code != "": Account.close_room()
+	room_code = ""
+	joined_code = ""
 	if relay != null: relay.close()
 	public_endpoint = {}
 	var old := peer
@@ -855,17 +969,22 @@ func _apply_member_look(id: int, look: Dictionary) -> void:
 	team[id]["outfit"] = Figure.valid_outfit(str(look.get("outfit", "default")))
 	team[id]["hair"] = Figure.valid_hair(str(look.get("hair", "default")))
 	team[id]["hair_color"] = clampi(int(look.get("hair_color", 0)), 0, Figure.HAIR_COLORS.size() - 1)
+	for k: String in ["head", "face", "frame", "banner"]: team[id][k] = str(look.get(k, ""))
+	team[id]["acc"] = int(look.get("acc", 0))
+	team[id]["pic"] = int(look.get("pic", 0))
+	team[id]["rank"] = int(look.get("rank", team[id].get("rank", 0)))
+	team[id]["title"] = Rewards.title_ok(str(look.get("title", "")))
 
 func register_member(id: int, wanted: int, look := {}, player_name := "") -> void:
 	var used := []
 	for p: Dictionary in team.values(): used.append(p.slot)
 	var slot := clampi(wanted,0,4)
 	if slot in used:
-		for i in 5:
+		for i in maxi(max_team(),5):
 			if i not in used:
 				slot = i
 				break
-	var start: Vector3 = main.player.position+Vector3([0,.55,-.55,.55,-.55][slot],0,[0,0,0,.55,.55][slot])
+	var start: Vector3 = main.player.position+Vector3([0,.55,-.55,.55,-.55][slot%5],0,[0,0,0,.55,.55][slot%5])
 	team[id] = {"slot":slot,"pos":start,"yaw":0.0,"pitch":0.0,"light":false,"hp":Mission.MAX_HP,"kits":1,"rifle":false,
 		"kills":0,"hurt":0,"shots":0,"hits":0,"revives":0,"shot_at":0,"clip":"idle","bot":id<0,"drag":-1,"pdrag":-1,
 		"outfit":Figure.valid_outfit(str(look.get("outfit","default"))),
@@ -873,9 +992,57 @@ func register_member(id: int, wanted: int, look := {}, player_name := "") -> voi
 		"hair_color":clampi(int(look.get("hair_color",0)),0,Figure.HAIR_COLORS.size()-1),
 		"name":LobbyNet.clean_name(player_name),"ready":id==1 or id<0,
 		# 0.78: what they wear (the inventory's five slots) and its armour (the host takes it off every blow).
-		"gear":_bot_gear(id) if id<0 else [],"armor":_bot_armor(id) if id<0 else 0}
+		"gear":_bot_gear(id) if id<0 else [],"armor":_bot_armor(id) if id<0 else 0,
+		# 0.88: the side (PvP), and the rank this player's career has reached (career.gd).
+		"side":_lighter_side(),"rank":int(look.get("rank",0)),
+		# 0.89: the account behind the player (0 for the AI and guests): picture, headwear, face piece, card.
+		"acc":int(look.get("acc",0)),"pic":int(look.get("pic",0)),"head":str(look.get("head","")),
+		"face":str(look.get("face","")),"frame":str(look.get("frame","")),"banner":str(look.get("banner","")),
+		# 0.94: the title they wear (a gold or platinum achievement's), on their plate, tag and the boards.
+		"title":Rewards.title_ok(str(look.get("title","")))}
+
+func _lighter_side() -> int:
+	return 0 if side_count(0)<=side_count(1) else 1
 
 func is_bot(id: int) -> bool: return id<0
+
+## 0.94 (host): every player's round trip to the host (ENet's own reckoning), read every two seconds and put on the
+## squad in 5 ms steps (so the boards everyone sees carry it, and the snapshot only changes when it does).
+var _ping_wait := 0.0
+func _ping_tick(delta: float) -> void:
+	_ping_wait -= delta
+	if _ping_wait>0.0 or peer==null: return
+	_ping_wait = 2.0
+	for id: int in team:
+		if id<=1: continue
+		var link := peer.get_peer(id)
+		if link==null: continue
+		team[id].ping = int(round(link.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)/5.0)*5)
+
+## 0.94: the name of the title `id` wears ("" for none, and for the AI).
+func title_of(id: int) -> String:
+	if is_bot(id) or not team.has(id): return ""
+	return Rewards.title_name(str(team[id].get("title","")))
+
+## A board's name cell: the name, and under it (small, in sodium) the title they wear.
+func name_block(id: int, name_label: Label) -> Control:
+	var t := title_of(id)
+	if t=="": return name_label
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation",-3)
+	box.size_flags_horizontal = name_label.size_flags_horizontal
+	box.custom_minimum_size.x = name_label.custom_minimum_size.x
+	box.add_child(name_label)
+	var l := SleepType.kicker(t,10,Color(SleepType.SODIUM,.85),2)
+	l.clip_text = true
+	box.add_child(l)
+	return box
+
+## A board's Ping cell: the AI have none; the host's own game is 0.
+func ping_text(id: int) -> String:
+	if is_bot(id) or not team.has(id): return ""
+	if id==1: return "0"
+	return str(int(team[id].ping)) if team[id].has("ping") else "-"
 
 ## 0.78: the squad AI dressed from the same gear the players find: a piece in most slots, the same each run.
 func _bot_gear(id: int) -> Array:
@@ -932,16 +1099,24 @@ func humans() -> int:
 	return n
 
 ## 0.40: a squad AI member in the first free place, before or during the mission (host only).
-func add_bot() -> bool:
+func add_bot(on_side := -1) -> bool:
 	if peer==null or not multiplayer.is_server():
 		note("Host a game first: the squad AI joins the host's team.")
 		return false
-	if team.size()>=5:
-		note("The squad is full (five).")
+	if team.size()>=max_team():
+		note("The squad is full (%d)." % max_team())
 		return false
 	var id := -1
 	while team.has(id): id -= 1
 	register_member(id,team.size())
+	if kind=="pvp":
+		# (register_member put it on the lighter side, counted without it: 0.94, counting it again swapped it back)
+		team[id].side = on_side if on_side>=0 else int(team[id].side)
+		team[id].side = 1-int(team[id].side) if side_count(int(team[id].side))>int(rules.size) and on_side<0 else int(team[id].side)
+		if side_count(int(team[id].side))>int(rules.size):
+			team.erase(id)
+			note("That team is full.")
+			return false
 	if active:
 		var lead: Dictionary = team[1]
 		var forward := Vector3(-sin(float(lead.yaw)),0,-cos(float(lead.yaw)))
@@ -952,7 +1127,7 @@ func add_bot() -> bool:
 		team[id].heal_t = -1.0
 		team[id].held = false
 		_bot_loadout(id)
-		voices.warm([NAMES[team[id].slot]])
+		voices.warm([char_of(id)])
 		speak_all(id,"lets_go")
 	else:
 		roster.rpc(team)
@@ -960,7 +1135,7 @@ func add_bot() -> bool:
 	return true
 
 func fill_bots() -> void:
-	while team.size()<5 and add_bot(): pass
+	while team.size()<max_team() and add_bot(): pass
 
 func remove_bot() -> void:
 	var ids: Array = team.keys().filter(func(i): return is_bot(i))
@@ -976,12 +1151,16 @@ func remove_bot() -> void:
 @rpc("any_peer","reliable")
 func enroll(wanted: int, look := {}, player_name := "") -> void:
 	if not is_inside_tree(): return
-	if not multiplayer.is_server() or active: return
+	if not multiplayer.is_server(): return
 	var id := multiplayer.get_remote_sender_id()
+	if active:
+		_drop_in(id, wanted, look, player_name)
+		return
 	if team.has(id): return
 	# A full squad makes room for a player by sending one of the squad AI home.
-	if team.size()>=5:
+	if team.size()>=max_team():
 		var ai: Array = team.keys().filter(func(i): return is_bot(i))
+		ai.sort_custom(func(a,b): return side_count(side_of(a))>side_count(side_of(b)))
 		if ai.is_empty():
 			peer.disconnect_peer(id)
 			return
@@ -989,6 +1168,8 @@ func enroll(wanted: int, look := {}, player_name := "") -> void:
 	for entry: Array in party_log.slice(maxi(0, party_log.size() - 30)): party_history.rpc_id(id, entry[0], entry[1])
 	register_member(id,wanted,look,player_name)
 	mode_changed.rpc_id(id,mode)
+	kind_changed.rpc_id(id,kind)
+	rules_changed.rpc_id(id,rules)
 	roster.rpc(team)
 	draw_roster()
 	party_line.rpc("", "%s joined the squad." % display_name(id))
@@ -1015,14 +1196,30 @@ func start_game() -> void:
 	if multiplayer.get_peers().size()+1 != humans():
 		note("Waiting for a teammate to finish connecting.")
 		return
-	peer.refuse_new_connections = true
+	if kind=="pvp" and (side_count(0)==0 or side_count(1)==0):
+		note("Each team needs at least one player or AI.")
+		return
+	# 0.94: Survive the Night and PvP take players in while they go on (drop-in); the story shuts its door.
+	peer.refuse_new_connections = not kind in DROPIN_KINDS
 	_publish_game.call_deferred()
-	begin.rpc(team,randi()%1000000,mode)
+	begin.rpc(team,randi()%1000000,mode,kind,rules)
 
+var _beginning := false
 @rpc("authority","call_local","reliable")
-func begin(members: Dictionary, seed_value := 5849, game_mode := "normal") -> void:
+func begin(members: Dictionary, seed_value := 5849, game_mode := "normal", game_kind := "mission", game_rules := {}) -> void:
 	if not is_inside_tree(): return
-	if active: return
+	if active or _beginning: return
+	kind = game_kind if KINDS.has(game_kind) else "mission"
+	# 0.85: Survive the Night's forest and cabin are made behind the screen (a few seconds): it is up first.
+	for k: String in game_rules:
+		if RULES.has(k): rules[k] = int(game_rules[k])
+	if kind!="mission":
+		_beginning = true
+		hide_lobby_ui()
+		jump_screen("Survive the Night" if kind=="survive" else "Survive the Night PvP","Loading",.15)
+		for i in 3: await get_tree().process_frame
+		_beginning = false
+		if not is_inside_tree() or active: return
 	run_seed = seed_value
 	mode = game_mode if MODES.has(game_mode) else "normal"
 	team = members.duplicate(true)
@@ -1032,6 +1229,20 @@ func begin(members: Dictionary, seed_value := 5849, game_mode := "normal") -> vo
 		team[id].held = false
 		team[id].rifle = int(MODES[mode].rifle)>0
 	active = true
+	last_results = false
+	snap_t = -1.0
+	if multiplayer.is_server(): NetClock.as_host()
+	else: NetClock.reset()
+	_game_t0 = Time.get_unix_time_from_system()
+	_game_run = "%s-%d-%d" % [kind, int(_game_t0), randi() % 100000]
+	account_report = {}
+	var met: Array = []
+	for id: int in team: met.append(int(team[id].get("acc", 0)))
+	Account.met(met, kind)
+	main.profile_away_for_game()
+	# 0.94: this player's game earns as it goes (scripts/account/rewards.gd).
+	_credited_chapters.clear()
+	Rewards.begin(_game_run, kind)
 	send_gear.call_deferred()
 	var inv := InteriorInventory.current
 	if inv!=null and not inv.changed.is_connected(send_gear): inv.changed.connect(send_gear)
@@ -1061,21 +1272,26 @@ func begin(members: Dictionary, seed_value := 5849, game_mode := "normal") -> vo
 	main.zombies.blood.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_loadout()
 	main.story.flashlight.give()
-	main.story.gun.fired.connect(_fired)
+	if not main.story.gun.fired.is_connected(_fired): main.story.gun.fired.connect(_fired)
+	main.story.gun.long_reach = true
+	main.story.gun.shot_hook = _shot_out
 	main.player.hold_hook = use_nearby
 	main.player.release_hook = _released
 	main.player.prop_push_hook = _prop_push
 	for d in get_tree().get_nodes_in_group("interior_doors")+get_tree().get_nodes_in_group("warren_doors"):
 		if d is InteriorHingedDoor: doors[str(main.get_path_to(d))] = d
 		elif d.has_method("snap_open"): d.snap_open()
-	mission = Mission.new()
+	mission = ({"survive":Survive,"pvp":Pvp}.get(kind,Mission) as GDScript).new()
 	add_child(mission)
 	mission.setup(self)
+	# 0.88: the gunfire's pictures and sounds, drawn and read once behind the screen (scripts/gun_fx.gd).
+	var gfx := InteriorGunFx.of(main)
+	if gfx!=null: gfx.warm(main.player.global_position+Vector3.DOWN*150.0)
 	voices = Voices.new()
 	add_child(voices)
 	voices.setup(self)
 	if multiplayer.is_server():
-		bots = Bots.new()
+		bots = ((PvpBots if kind=="pvp" else Bots) as GDScript).new()
 		mission.add_child(bots)
 		bots.setup(self)
 		for id: int in team:
@@ -1083,12 +1299,13 @@ func begin(members: Dictionary, seed_value := 5849, game_mode := "normal") -> vo
 				bots.add(id,team[id].pos)
 				_bot_loadout(id)
 	var names := []
-	for id: int in team: names.append(NAMES[team[id].slot])
+	for id: int in team: names.append(char_of(id))
 	voices.warm(names)
 	main.player.reset_motion(team[multiplayer.get_unique_id()].pos)
 	main._play()
-	if MODES[mode].rifle>0: main.story.gun.select("rifle")
-	else: main.story.gun.draw()
+	if kind!="pvp":
+		if MODES[mode].rifle>0: main.story.gun.select("rifle")
+		else: main.story.gun.draw()
 	build_hud()
 	voices.build_hud(main.hud)
 	_build_chat_hud()
@@ -1106,6 +1323,10 @@ func ready_for_state() -> void:
 	if not is_inside_tree(): return
 	if multiplayer.is_server() and active and team.has(multiplayer.get_remote_sender_id()):
 		network_ready[multiplayer.get_remote_sender_id()] = true
+		# 0.85: what the squad has built so far, to the game just in.
+		if mission!=null and mission.has_method("send_structures"): mission.send_structures(multiplayer.get_remote_sender_id())
+		# 0.94: a player who dropped into PvP is put at their base with their kit now that their game is up.
+		if mission!=null and mission.has_method("ready_late"): mission.ready_late(multiplayer.get_remote_sender_id())
 
 ## 0.46: what each survivor starts with, by the host's game mode (rounds counted with the loaded magazine).
 func _loadout() -> void:
@@ -1131,6 +1352,175 @@ func _bot_loadout(id: int) -> void:
 	else:
 		b.mag = 17
 		b.reserve = maxi(0,int(spec.pistol)-17)
+
+## 0.85: the host picks the game (a mission or Survive the Night) in the room; everyone sees it.
+func set_kind(which: String) -> void:
+	if not KINDS.has(which) or (peer!=null and not multiplayer.is_server()) or active: return
+	# (0.88: picked on the mode cards before there is a room at all.)
+	if peer==null:
+		kind = which
+		return
+	if which!="pvp" and humans()>5:
+		note("That game holds five survivors.")
+		return
+	kind = which
+	if kind=="pvp": _deal_sides()
+	else:
+		for id: int in team.keys():
+			if team.size()>5 and is_bot(id): team.erase(id)
+	roster.rpc(team)
+	draw_roster()
+	kind_changed.rpc(which)
+	_publish_game()
+
+@rpc("authority","call_local","reliable")
+func kind_changed(which: String) -> void:
+	if not is_inside_tree(): return
+	if KINDS.has(which): kind = which
+	if ui!=null and ui.has_method("refresh_room"): ui.refresh_room()
+
+## 0.88 (PvP, host): everyone onto the two sides in turn (players first).
+func _deal_sides() -> void:
+	var ids: Array = team.keys()
+	ids.sort_custom(func(a,b): return (0 if a>0 else 1)<(0 if b>0 else 1) or ((a>0)==(b>0) and a<b))
+	for i in ids.size(): team[ids[i]].side = i%2
+
+## 0.88 (host): one of the PvP settings.
+func set_rule(k: String, v: int) -> void:
+	if not RULES.has(k) or not (peer==null or multiplayer.is_server()) or active or not v in RULES[k][1]: return
+	rules[k] = v
+	if peer==null: return
+	if k=="size":
+		# A smaller team: the AI over it go home first; players over it stay (the host moves them).
+		for side in 2:
+			for id: int in team.keys():
+				if is_bot(id) and int(team[id].side)==side and side_count(side)>v: team.erase(id)
+		roster.rpc(team)
+		draw_roster()
+	rules_changed.rpc(rules)
+	_publish_game()
+
+@rpc("authority","call_local","reliable")
+func rules_changed(value: Dictionary) -> void:
+	if not is_inside_tree(): return
+	for k: String in value:
+		if RULES.has(k): rules[k] = int(value[k])
+	if ui!=null and ui.has_method("refresh_room"): ui.refresh_room()
+
+## 0.88 (PvP): onto a side: yourself, or (the host) anyone.
+func pick_side(side: int, who := 0) -> void:
+	if peer==null or active: return
+	if multiplayer.is_server(): _side(who if who!=0 else 1,side)
+	else: want_side.rpc_id(1,side)
+
+@rpc("any_peer","reliable")
+func want_side(side: int) -> void:
+	if is_inside_tree() and multiplayer.is_server() and not active: _side(multiplayer.get_remote_sender_id(),side)
+
+func _side(id: int, side: int) -> void:
+	if kind!="pvp" or not team.has(id) or not side in [0,1] or int(team[id].side)==side: return
+	if side_count(side)>=int(rules.size):
+		# An AI there changes over to make room.
+		var swap := 0
+		for other: int in team:
+			if is_bot(other) and int(team[other].side)==side: swap = other
+		if swap==0: return
+		team[swap].side = 1-side
+	team[id].side = side
+	roster.rpc(team)
+	draw_roster()
+
+# ---------------------------------------------------------------- 0.88: everyone's rounds, seen by everyone
+
+## This game's own shots since its last pose (a client's go to the host with it), and (host) everyone's since the last
+## state: [who, from, dir, weapon index]. Drawn by scripts/gun_fx.gd: no harm in them, the one who fired weighs the hit.
+var _shots_out: Array = []
+var _shots_fwd: Array = []
+var shots_drawn := 0
+func _shot_out(from: Vector3, dir: Vector3, weapon_id: String) -> void:
+	if not active or mission==null: return
+	var row := [local_id(),from,dir,SquadHolds.index_of(InteriorArsenal.resolve(weapon_id))]
+	if multiplayer.is_server():
+		if _shots_fwd.size()<90: _shots_fwd.append(row)
+		if mission.has_method("heard_shot"): mission.heard_shot(1,from,weapon_id)
+		if mission.has_method("shot_line"): mission.shot_line(1,from,dir)
+	elif _shots_out.size()<30: _shots_out.append(row)
+
+## (host) A squad AI's shot (or a sentry gun's): drawn here and sent with the rest.
+func bot_shot(id: int, from: Vector3, dir: Vector3, weapon_id: String) -> void:
+	var row := [id,from,dir,SquadHolds.index_of(InteriorArsenal.resolve(weapon_id))]
+	if _shots_fwd.size()<90: _shots_fwd.append(row)
+	_draw_shot(row)
+	if mission!=null and mission.has_method("shot_line"): mission.shot_line(id,from,dir)
+
+static func _pack_shots(rows: Array) -> PackedByteArray:
+	var out := StreamPeerBuffer.new()
+	for r: Array in rows:
+		out.put_32(int(r[0]))
+		for v: float in [(r[1] as Vector3).x,(r[1] as Vector3).y,(r[1] as Vector3).z]: out.put_float(v)
+		for v: float in [(r[2] as Vector3).x,(r[2] as Vector3).y,(r[2] as Vector3).z]: out.put_half(v)
+		out.put_8(int(r[3]))
+	return out.data_array
+
+static func _unpack_shots(data: PackedByteArray) -> Array:
+	var rows: Array = []
+	var b := StreamPeerBuffer.new()
+	b.data_array = data
+	while b.get_available_bytes()>=23:
+		var id := b.get_32()
+		var from := Vector3(b.get_float(),b.get_float(),b.get_float())
+		var dir := Vector3(b.get_half(),b.get_half(),b.get_half())
+		var w := b.get_8()
+		if from.is_finite() and dir.is_finite() and dir.length()>.5: rows.append([id,from,dir.normalized(),w])
+	return rows
+
+@rpc("any_peer","call_remote","unreliable_ordered",1)
+func shots_report(data: PackedByteArray) -> void:
+	if not is_inside_tree() or not multiplayer.is_server() or not active or data.size()>23*32: return
+	var id := multiplayer.get_remote_sender_id()
+	if not team.has(id) or int(team[id].hp)<=0: return
+	for r: Array in _unpack_shots(data):
+		if (r[1] as Vector3).distance_to(team[id].pos)>6.0: continue
+		r[0] = id
+		if _shots_fwd.size()<90: _shots_fwd.append(r)
+		_draw_shot(r)
+		if mission.has_method("heard_shot"): mission.heard_shot(id,r[1],SquadHolds.id_at(int(r[3])))
+		if mission.has_method("shot_line"): mission.shot_line(id,r[1],r[2])
+
+@rpc("authority","call_remote","unreliable_ordered",2)
+func shots_in(data: PackedByteArray) -> void:
+	if not is_inside_tree() or not active: return
+	for r: Array in _unpack_shots(data): _draw_shot(r)
+
+func _draw_shot(r: Array) -> void:
+	var fx := InteriorGunFx.of(main)
+	var id := int(r[0])
+	var weapon := SquadHolds.id_at(int(r[3]))
+	if fx==null or weapon=="": return
+	shots_drawn += 1
+	var p := InteriorGunFx.figures(weapon)
+	var from: Vector3 = r[1]
+	var dir: Vector3 = r[2]
+	var muzzle := Vector3.INF
+	var a = avatars.get(id)
+	if a!=null and is_instance_valid(a) and a.flash!=null and a.flash.global_position.distance_to(from)<2.5: muzzle = a.flash.global_position
+	var n := int(p.get("pellets",1))
+	var basis := Basis.looking_at(dir,Vector3.UP if absf(dir.y)<.98 else Vector3.BACK)
+	for i in n:
+		var each := dir
+		if n>1:
+			var around := randf()*TAU
+			var out := float(p.pattern)*sqrt(-2.0*log(maxf(randf(),.00001)))
+			each = -(basis*Basis(Vector3.UP,cos(around)*out)*Basis(Vector3.RIGHT,sin(around)*out)).z
+		fx.fly(from,each,float(p.velocity),float(p.drag),InteriorGunFx.reach_of(p),InteriorGunFx.heat_of(p),muzzle,true,p,id,i)
+
+func _send_shots() -> void:
+	if _shots_fwd.is_empty(): return
+	for id in network_ready:
+		if id==1 or not multiplayer.get_peers().has(id): continue
+		var rows := _shots_fwd.filter(func(r): return int(r[0])!=id)
+		if not rows.is_empty(): shots_in.rpc_id(id,_pack_shots(rows))
+	_shots_fwd.clear()
 
 ## 0.46: the host picks the game mode in the room; everyone sees it.
 func set_mode(which: String) -> void:
@@ -1317,9 +1707,13 @@ func _physics_process(delta: float) -> void:
 			clip = ("crawl" if moving>.12 else "down_idle") if duct else "crouch_walk"
 		var act := _my_act(player)
 		# (0.79: the body's way, along a roll or at the wall it hangs from; the look without a roll's tumble.)
-		if multiplayer.is_server(): record_pose(id,player.position,player.body_yaw(),player.view_pitch(),main.story.flashlight.on,clip,act)
+		if mission.get("pvp")==true and int(team[id].hp)<=0: pass
+		elif multiplayer.is_server(): record_pose(id,player.position,player.body_yaw(),player.view_pitch(),main.story.flashlight.on,clip,act)
 		else: send_pose.rpc_id(1,player.position,player.body_yaw(),player.view_pitch(),main.story.flashlight.on,clip,act)
 		tick = 0
+		if not _shots_out.is_empty():
+			if not multiplayer.is_server(): shots_report.rpc_id(1,_pack_shots(_shots_out))
+			_shots_out.clear()
 		if not _pushes.is_empty():
 			var data := PackedFloat32Array()
 			for i: int in _pushes:
@@ -1328,17 +1722,23 @@ func _physics_process(delta: float) -> void:
 			_pushes.clear()
 			if not multiplayer.is_server(): push_props.rpc_id(1,data)
 	var t0 := Time.get_ticks_usec()
+	var t_ai := 0
 	if multiplayer.is_server() and network_ready.size()>=humans():
 		if bots!=null: bots.tick(delta)
 		var t1 := Time.get_ticks_usec()
+		t_ai = t1-t0
 		mission.tick(delta)
+		_ping_tick(delta)
 		if mission.school!=null:
 			for member: int in team: team[member].pdrag = mission.school.props.dragging(member)
 		var t2 := Time.get_ticks_usec()
 		world_tick += delta
 		if world_tick>=STATE_RATE:
 			world_tick = 0
-			if network_ready.size()>1: send_state()
+			if network_ready.size()>1:
+				send_state()
+				_send_shots()
+			else: _shots_fwd.clear()
 		if timing: _time_add([t1-t0,t2-t1,Time.get_ticks_usec()-t2])
 	var t3 := Time.get_ticks_usec()
 	update_avatars()
@@ -1346,7 +1746,7 @@ func _physics_process(delta: float) -> void:
 	# (0.77 `--tick-trace`: a long physics tick here, split: before the host's part, the host's, the figures.)
 	if mission!=null and mission.tick_trace and Time.get_ticks_usec()-_pt_start>8000:
 		print("INTERIOR_SESSION_TRACE ", JSON.stringify({"ms":snappedf((Time.get_ticks_usec()-_pt_start)/1000.0,.01),"pose":snappedf((t0-_pt_start)/1000.0,.01),
-			"host":snappedf((t3-t0)/1000.0,.01),"figures":snappedf((Time.get_ticks_usec()-t3)/1000.0,.01)}))
+			"host":snappedf((t3-t0)/1000.0,.01),"ai":snappedf(t_ai/1000.0,.01),"figures":snappedf((Time.get_ticks_usec()-t3)/1000.0,.01)}))
 
 ## `-- --coop-timing`: where the host's tick goes (µs per tick: AI, infected, state out, figures), every 2 s.
 var timing := "--coop-timing" in OS.get_cmdline_user_args()
@@ -1436,6 +1836,7 @@ func record_pose(id: int, pos: Vector3, yaw: float, pitch: float, lit: bool, cli
 	var p: Dictionary = team[id]
 	if mission.stage>=Mission.OVER: return
 	if pos.distance_to(p.pos)>(1.5 if p.hp<=0 else 10.0): return
+	if id!=1: _pose_at[id] = NetClock.now()
 	p.pos = pos
 	p.yaw = yaw
 	p.pitch = clampf(pitch,-1.55,1.55)
@@ -1454,11 +1855,16 @@ func send_pose(pos: Vector3,yaw: float,pitch: float,lit: bool,clip: String,act: 
 	if multiplayer.is_server() and active: record_pose(multiplayer.get_remote_sender_id(),pos,yaw,pitch,lit,clip,act)
 
 func send_state(final_state := false) -> void:
+	# 0.88: PvP's twenty go out in their own small packets (pvp.gd net_send).
+	if mission.has_method("net_send"):
+		mission.net_send(final_state)
+		return
 	var zombies := {}
 	for k in mission.enemies:
 		var z = mission.enemies[k]
-		zombies[k] = [z.get_meta("kind"),z.position,z.rotation.y,z.anim_name]
-	var state := [mission.stage,mission.guide_hp,mission.guide.position,mission.guide.rotation.y,mission.guide.anim_name,mission.guide.scale.y,mission.flags,mission.drops,mission.threat,mission.text_line,mission.wave_left,mission.wave_total,mission.street.props_state(),
+		# (0.86: Survive the Night's armored, jumping and Titan infected are sent as their own kinds: `net_kind`.)
+		zombies[k] = [z.get_meta("net_kind",z.get_meta("kind")),z.position,z.rotation.y,z.anim_name]
+	var state: Array = mission.pack_state() if mission.get("survive")==true else [mission.stage,mission.guide_hp,mission.guide.position,mission.guide.rotation.y,mission.guide.anim_name,mission.guide.scale.y,mission.flags,mission.drops,mission.threat,mission.text_line,mission.wave_left,mission.wave_total,mission.street.props_state(),
 		[mission.jonna.position,mission.jonna.rotation.y,mission.jonna.anim_name,mission.jonna.visible],
 		mission.escape.state() if mission.escape!=null else [],
 		mission.school.props.state() if mission.school!=null else PackedFloat32Array()]
@@ -1485,10 +1891,17 @@ func apply_snapshot(packet: PackedByteArray) -> void:
 	var data: Array = bytes_to_var(packet.decompress_dynamic(262144,FileAccess.COMPRESSION_GZIP))
 	if data[3]<=last_state_tick: return
 	last_state_tick = data[3]
+	# 0.94: when the host had all this (its physics frame), for drawing it smoothly (NetClock, figure.gd).
+	snap_t = NetClock.frame_t(int(data[3]))
+	NetClock.heard(snap_t)
 	var members: Dictionary = data[0]
 	var state: Array = data[1]
 	var zombies: Dictionary = data[2]
 	team = members
+	if mission.get("survive")==true:
+		mission.apply_state(state)
+		_apply_figures(zombies)
+		return
 	mission.stage = state[0]
 	mission.guide_hp = state[1]
 	mission.guide.replicated = true
@@ -1512,6 +1925,10 @@ func apply_snapshot(packet: PackedByteArray) -> void:
 	if state.size()>14 and mission.escape!=null: mission.escape.apply(state[14])
 	# 0.57: the school's chairs and doors where the host has them (school_props.gd).
 	if state.size()>15 and mission.school!=null: mission.school.props.apply(state[15])
+	_apply_figures(zombies)
+
+## The infected where the host has them (made NEW_PER_SNAPSHOT a snapshot at most).
+func _apply_figures(zombies: Dictionary) -> void:
 	for k in mission.enemies.keys():
 		if not zombies.has(k):
 			mission.enemies[k].queue_free()
@@ -1528,7 +1945,7 @@ func apply_snapshot(packet: PackedByteArray) -> void:
 			z = mission.make_enemy(k,v[0],v[1])
 			z.reset_physics_interpolation()
 		z.replicated = true
-		z.follow(v[1],v[2])
+		z.follow(v[1],v[2],snap_t)
 		z.pose(v[3])
 
 func update_avatars() -> void:
@@ -1536,26 +1953,50 @@ func update_avatars() -> void:
 		if not team.has(id):
 			avatars[id].queue_free()
 			avatars.erase(id)
+	# (0.91: asked once a tick, not once a figure.)
+	var pvp_mode: bool = mission.get("pvp")==true
+	var me := local_id()
+	var eye: Vector3 = main.player.global_position if main.get("player")!=null else Vector3.ZERO
+	var has_eye: bool = main.get("player")!=null
+	var tags: bool = mission.has_method("tag_for")
 	for id: int in team:
-		if id==local_id(): continue
+		if id==me: continue
 		var p: Dictionary = team[id]
+		# 0.88 (PvP): the dead have no figure until they are back (theirs lies where it fell); made one a frame.
+		if pvp_mode:
+			if mission.avatar_hidden(id):
+				if avatars.has(id):
+					avatars[id].queue_free()
+					avatars.erase(id)
+				continue
+			if not avatars.has(id):
+				if mission.avatar_frame==Engine.get_process_frames(): continue
+				mission.avatar_frame = Engine.get_process_frames()
 		if not avatars.has(id):
 			var a := Figure.new()
 			add_child(a)
-			var who: String = NAMES[p.slot]
+			var who: String = NAMES[int(p.slot) % NAMES.size()]
+			a.session = self
 			a.setup(Figure.asset_for(who, str(p.get("outfit", "default"))), p.pos, who)
 			a.apply_hair(str(p.get("hair", "default")), int(p.get("hair_color", 0)), who)
 			a.replicated = true
 			avatars[id] = a
+			_avatar_text.erase(id)
+			if mission.has_method("avatar_made"): mission.avatar_made(a,id,p)
 		var a = avatars[id]
 		a.apply_gear(p.get("gear", []))
+		a.apply_cosmetics(str(p.get("head", "")), str(p.get("face", "")))
 		if is_bot(id) and multiplayer.is_server():
 			# The host moves it: drawn where it is, blended between physics ticks by the engine.
 			a.replicated = false
 			a.global_position = p.pos
 			a.rotation.y = lerp_angle(a.rotation.y,float(p.yaw),.35)
-		elif a.goal!=p.pos or a.goal_yaw!=float(p.yaw):
-			a.follow(p.pos,p.yaw)
+		else:
+			# 0.94: every word from the host (or, on the host, from the player) is a sample, standing still too (a
+			# stop is then drawn as a stop): stamped with the snapshot's host time, or when it came in on the host.
+			var heard_t: float = float(_pose_at.get(id,-1.0)) if multiplayer.is_server() else snap_t
+			if heard_t>a.newest_t(): a.follow(p.pos,p.yaw,heard_t)
+			elif heard_t<0.0 and (a.goal!=p.pos or a.goal_yaw!=float(p.yaw)): a.follow(p.pos,p.yaw)
 		a.flashlight(p.light,p.pitch)
 		# 0.84: the weapon they really hold (its own model, held as its kind is held); else the stock one of its kind.
 		var act: PackedFloat32Array = p.get("act",PackedFloat32Array())
@@ -1580,8 +2021,7 @@ func update_avatars() -> void:
 			a.squad_hit(side,back,float(was_hp-int(p.hp)))
 		a.set_meta("seen_hp",int(p.hp))
 		# 0.53: always shown, however far, and how far (a fixed size on the screen, seen through walls).
-		var metres := int(round(main.player.global_position.distance_to(a.global_position))) if main.get("player")!=null else 0
-		var text: String = display_name(id)+"   "+("Down" if p.hp==0 else "%d HP"%p.hp)+"   %d m"%metres
+		var metres := int(round(eye.distance_to(a.global_position))) if has_eye else 0
 		if a.caption!=null and not a.has_meta("far_tag"):
 			a.set_meta("far_tag",true)
 			a.caption.visibility_range_end = 0.0
@@ -1597,13 +2037,25 @@ func update_avatars() -> void:
 		# pinned to the screen's edge when they are out of view; in the red, the tag turns red and beats.
 		var down: bool = int(p.hp)<=0
 		if down:
-			text = ""
 			var marks: Node = Markers.of(main)
 			if marks!=null: marks.mark("down:%d"%id,a.global_position+Vector3.UP*.75,"down",{"name":display_name(id),"metres":metres})
-		if _avatar_text.get(id,"")!=text:
-			_avatar_text[id] = text
-			a.caption.text = text
-		if int(p.hp)>0 and int(p.hp)<=Mission.CRITICAL_HP:
+		# (0.91: the words are made again only when the health or the metres have changed.)
+		var tag_key := int(p.hp)*1048576+metres
+		if int(_avatar_key.get(id,-1))!=tag_key or not _avatar_text.has(id):
+			_avatar_key[id] = tag_key
+			var text: String = display_name(id)+"   "+("Down" if p.hp==0 else "%d HP"%p.hp)+"   %d m"%metres
+			# 0.94: the title they wear, under it.
+			if title_of(id)!="": text += "\n"+title_of(id)
+			# 0.88 (PvP): the other side wears no name.
+			if tags: text = mission.tag_for(id,text,metres)
+			if down: text = ""
+			if _avatar_text.get(id,"")!=text:
+				_avatar_text[id] = text
+				a.caption.text = text
+		if pvp_mode:
+			var tint: Color = SIDE_TAGS[side_of(id)]
+			if a.caption.modulate!=tint: a.caption.modulate = tint
+		elif int(p.hp)>0 and int(p.hp)<=Mission.CRITICAL_HP:
 			var t := fmod(Time.get_ticks_msec()/1000.0*1.15,1.0)
 			var beat := maxf(exp(-pow((t-.08)/.06,2.0)),.7*exp(-pow((t-.32)/.06,2.0)))
 			a.caption.modulate = TAG_CRITICAL.lerp(Color(1.0,.62,.55,1.0),beat*.55)
@@ -1705,6 +2157,8 @@ func use_nearby() -> bool:
 	if action=="":
 		# Loose solo clues and inspection screens do not own co-op interactions.
 		return true
+	# 0.85: what this game does itself (Survive the Night's Materializer page, the Ammo Chest's request).
+	if mission.has_method("local_use") and mission.local_use(action): return true
 	if multiplayer.is_server(): handle(1,action)
 	else: use.rpc_id(1,action)
 	return true
@@ -1763,7 +2217,8 @@ func fallen(id: int, at: Vector3, kind: int, yaw: float, push := Vector3.ZERO, b
 	corpse.go_limp(push,bone)
 	mission.corpses.append(corpse)
 	# As many bodies as the solo game keeps (InteriorZombies.MAX_CORPSES), every one a live ragdoll.
-	if mission.corpses.size()>InteriorZombies.MAX_CORPSES: mission.corpses.pop_front().queue_free()
+	var cap: int = int(mission.get("corpse_cap")) if mission.get("corpse_cap")!=null else InteriorZombies.MAX_CORPSES
+	if mission.corpses.size()>cap: mission.corpses.pop_front().queue_free()
 
 # ---------------------------------------------------------------- 0.40: what the squad says
 
@@ -1775,6 +2230,8 @@ func speak_all(id: int, key: String) -> void:
 @rpc("authority","call_local","reliable",4)
 func speak(id: int, key: String, take: int) -> void:
 	if not is_inside_tree(): return
+	# 0.88 (PvP): a side's voice is its own.
+	if active and mission!=null and mission.get("pvp")==true and side_of(id)!=side_of(local_id()): return
 	if active and voices!=null: voices.play(id,key,take)
 
 ## The local player picked a line from the voice menu.
@@ -1809,6 +2266,7 @@ func hurt(id: int, _amount: int, from := Vector3.INF) -> void:
 	if b!=null and team[id].hp>0 and team[id].hp<=Mission.MAX_HP*.55: bots.say(b,"hit",false,9.0)
 
 func revived(by: int, other: int) -> void:
+	if by != other: credit(by, {"revive": 1})
 	var b = _bot(other)
 	if b!=null: bots.say(b,"thanks",true)
 
@@ -1872,6 +2330,64 @@ func gather_bots(centre: Vector3) -> void:
 				bots.bots[id].body.global_position = at
 				team[id].pos = at
 
+## 0.94: what a player did, for their account's rewards (scripts/account/rewards.gd), said by the host to that
+## player's own game: `keys` such as {kill: 1, headshot: 1, special: 1, "k.iron": 1}. The squad AI earn nothing.
+func credit(id: int, keys: Dictionary) -> void:
+	if not active or is_bot(id) or not team.has(id) or keys.is_empty(): return
+	if id == local_id(): Rewards.kill(keys)
+	elif multiplayer.is_server(): earned.rpc_id(id, keys)
+
+@rpc("authority","call_remote","reliable")
+func earned(keys: Dictionary) -> void:
+	if not is_inside_tree() or not active: return
+	Rewards.kill(keys)
+
+## Every player in the game earns `keys` (a night survived).
+func credit_all(keys: Dictionary) -> void:
+	for id: int in team.keys(): credit(id, keys)
+
+## Host: `id` killed `enemy` (struck last at `bone`): an infected, a special, a boss.
+func credit_kill(id: int, enemy, bone: String) -> void:
+	var keys := {"kill": 1}
+	if bone == "head": keys["headshot"] = 1
+	var k := special_of(enemy)
+	if k != "":
+		keys["special"] = 1
+		keys["k." + k] = 1
+		if k in ["titan", "lucky", "heavyarm", "bossflyer"]: keys["boss"] = 1
+	credit(id, keys)
+
+## Which special an infected is ("" for the ordinary ones), for achievements: Survive's by what they wear, the
+## story's by their kind.
+static func special_of(e) -> String:
+	if e == null or not is_instance_valid(e): return ""
+	if e.has_meta("sv_titan"): return "titan"
+	if e.has_meta("sv_lucky"): return "lucky"
+	if e.has_meta("sv_bflyer"): return "bossflyer"
+	if e.has_meta("sv_hunt"):
+		return str({7: "iron", 8: "climber", 9: "charger", 10: "burrower", 11: "breaker"}.get(int(e.get_meta("sv_hunt")), ""))
+	if e.has_meta("sv_armor"): return "armored"
+	if e.has_meta("sv_jump"): return "jumper"
+	if e.has_meta("sv_x"): return str({4: "spitter", 5: "screamer", 6: "bloater"}.get(int(e.get_meta("sv_x")), ""))
+	var kind := int(e.get_meta("kind", -1))
+	if kind == Mission.BERSERKER: return "berserker"
+	if kind >= Mission.RUNNER_FIRST and kind < Mission.BERSERKER: return "runner"
+	return ""
+
+## 0.94: the debug menu was used in this game (any peer): nobody's game earns any more rewards in it.
+func debug_used() -> void:
+	if not active: return
+	if multiplayer.is_server(): rewards_off.rpc()
+	else: rewards_off_ask.rpc_id(1)
+
+@rpc("any_peer","call_remote","reliable")
+func rewards_off_ask() -> void:
+	if is_inside_tree() and active and multiplayer.is_server(): rewards_off.rpc()
+
+@rpc("authority","call_local","reliable")
+func rewards_off() -> void:
+	Rewards.stop("debug")
+
 func reward(id: int,what: String) -> void:
 	if is_bot(id):
 		if bots!=null: bots.reward(id,what)
@@ -1895,6 +2411,8 @@ func grenade_boom(id: String, at: Vector3) -> void:
 
 ## A player caught in a blast (their own game measured it): the host takes it off their health.
 func blast_hurt(amount: int, own := true) -> void:
+	# 0.88 (PvP): the host weighs every blast itself (pvp.gd boom_by).
+	if mission!=null and mission.get("pvp")==true: return
 	# 0.46: one frag must not finish the whole squad: a teammate's blast takes at most 45, your own at most 85.
 	amount = mini(amount,85 if own else 45)
 	if multiplayer.is_server(): _blast(1,amount)
@@ -2001,6 +2519,7 @@ func notice(message: String) -> void:
 func _process(delta: float) -> void:
 	if not _rewind.is_empty(): _rewind_tick()
 	_upnp_check()
+	_room_tick(delta)
 	if is_instance_valid(_preview_pivot):
 		_preview_pivot.rotation.y += delta * 0.55
 	if deadline>0 and Time.get_ticks_msec()>deadline: _failed("The connection timed out. Check the host address.")
@@ -2008,9 +2527,25 @@ func _process(delta: float) -> void:
 	mission.render(delta)
 	_board_tick()
 	var p: Dictionary = team[local_id()]
+	# 0.88 (PvP): dead is out until the next round: no crawl; the eye goes to a teammate's shoulder (pvp.gd).
+	if mission.get("pvp")==true and int(p.hp)<=0:
+		last_hp = 0
+		if mission.stage>=Mission.OVER:
+			if not last_results: results()
+			return
+		main.player.playing = false
+		main.player.downed = false
+		main.story.gun.extra_hud = ""
+		main.story.gun._set_crosshair(false)
+		if main.story.gun.drawn: main.story.gun.holster(true)
+		main.prompt.text = ""
+		hint.text = ""
+		_set_dialogue("" if Time.get_ticks_msec()>=hud_until else hud_message)
+		return
 	main.player.limp = 1.0 if p.hp>0 and p.hp<=Mission.CRITICAL_HP else 0.0
 	main.player.can_run = p.hp>Mission.CRITICAL_HP
 	main.player.pace_scale = (.64 if p.hp<=Mission.CRITICAL_HP else 1.0)*(.62 if int(p.get("drag",-1))>=0 else 1.0)*(.8 if int(p.get("pdrag",-1))>=0 else 1.0)
+	if mission.has_method("pace_mul"): main.player.pace_scale *= mission.pace_mul()
 	# 0.46: being patched up by a teammate: stand still; patching yourself: a slow shuffle at most.
 	var heal_t := float(p.get("heal_t",-1.0))
 	if bool(p.get("held",false)): main.player.pace_scale = 0.0
@@ -2029,7 +2564,7 @@ func _process(delta: float) -> void:
 		if not last_results: results()
 		return
 	# 0.43: down is not frozen any more: the player crawls (slowly, low, no gun) toward help.
-	main.player.playing = not local_menu and not chatting and not _debug_open() and not _inventory_open()
+	main.player.playing = not local_menu and not chatting and not _debug_open() and not _inventory_open() and not _mode_page_open()
 	main.player.downed = p.hp<=0
 	if p.hp<=0 and main.story.gun.drawn: main.story.gun.holster()
 	if main.story.flashlight.on: tutorial = false
@@ -2037,6 +2572,9 @@ func _process(delta: float) -> void:
 	# key list: the owner wants the HUD all but empty.)
 	var text: String = mission.objective()
 	if p.hp==0: text += "\nDown • a teammate with a healthkit can help you up (they hold E on you)"
+	# 0.94: down, the eye can go to a teammate still standing (watch.gd).
+	if p.hp==0 and watch.active(): text += "\nWatching %s   •   Left / Right click: another   •   Move: back" % display_name(watch.watching)
+	elif p.hp==0 and not main.mobile and watch.can_watch() and not watch._standing().is_empty(): text += "\nLeft / Right click: watch a teammate"
 	hint.text = phone(text)
 	var message: String = mission.text_line
 	if Time.get_ticks_msec()<hud_until: message = hud_message
@@ -2163,6 +2701,8 @@ var _hint_key := ""
 
 ## The hint line: one at a time, faded in and out, with a while between them. What fits the moment goes first.
 func _hints(delta: float) -> void:
+	# (0.85: Survive the Night teaches its own, when each is wanted: scripts/coop/survive/hud.gd.)
+	if mission.get("survive")==true: return
 	if hint_label==null: return
 	var stage: int = mission.stage
 	if stage!=_hint_stage:
@@ -2294,6 +2834,40 @@ func rewind_now(place: String, then: Array, members: Dictionary, seed_value: int
 
 func has_carry() -> bool: return not _carry().is_empty()
 
+# ---------------------------------------------------------------- 0.88: again (the results' button)
+
+## Host: everyone back into the room, the squad, the mode and its settings kept: every game reloads its world behind the
+## loading screen and comes back to the room it left (the connection and the relay's line carried over, as a rewind's are).
+func rematch() -> void:
+	if peer==null or not multiplayer.is_server() or not _carry().is_empty(): return
+	rematch_now.rpc(team.duplicate(true),mode,kind,rules)
+
+@rpc("authority","call_local","reliable")
+func rematch_now(members: Dictionary, game_mode: String, game_kind: String, game_rules: Dictionary) -> void:
+	if not is_inside_tree() or not _carry().is_empty(): return
+	var clean := {}
+	for id: int in members:
+		var p: Dictionary = members[id]
+		clean[id] = {"slot":int(p.slot),"pos":Vector3.ZERO,"yaw":0.0,"pitch":0.0,"light":false,"hp":Mission.MAX_HP,"kits":1,"rifle":false,
+			"kills":0,"hurt":0,"shots":0,"hits":0,"revives":0,"shot_at":0,"clip":"idle","bot":id<0,"drag":-1,"pdrag":-1,
+			"outfit":p.get("outfit_own",p.get("outfit","default")),"hair":p.get("hair","default"),"hair_color":p.get("hair_color",0),
+			"name":p.get("name",""),"ready":id==1 or id<0,"gear":p.get("gear",[]) if id<0 else [],"armor":0,"side":int(p.get("side",0)),"rank":int(p.get("rank",0)),
+			# 0.89: the account's look and picture come along too (Play again used to drop the hat, the face, the frame).
+			"acc":int(p.get("acc",0)),"pic":int(p.get("pic",0)),"head":str(p.get("head","")),"face":str(p.get("face","")),
+			"frame":str(p.get("frame","")),"banner":str(p.get("banner","")),"title":str(p.get("title",""))}
+	Engine.set_meta(CARRY_META,{"rematch":true,"team":clean,"mode":game_mode,"kind":game_kind,"rules":game_rules,"server":multiplayer.is_server(),
+		"relay":relay,"upnp":_upnp,"upnp_port":_upnp_port,"public":public_endpoint,"party_log":party_log,
+		"look":[preferred,custom_outfit,custom_hair,custom_hair_color],"t":Time.get_ticks_msec()})
+	active = false
+	_close_chat()
+	if relay != null and relay.get_parent() == self:
+		remove_child(relay)
+		get_tree().root.add_child(relay)
+		relay._session = null
+	relay = null
+	_upnp = null
+	main._restart()
+
 ## After the reload (every game, from interior.gd once its world is built): take up the carried connection; the host
 ## waits for the squad's games to say they are back, the others say so until the host starts the run.
 func resume_rewind() -> void:
@@ -2321,6 +2895,19 @@ func resume_rewind() -> void:
 	party_log = c.get("party_log", [])
 	team = c.team
 	mode = str(c.mode)
+	if bool(c.get("rematch",false)):
+		kind = str(c.kind)
+		rules = c.rules
+		_drop_carry()
+		for id: int in team: team[id].pos = main.player.position
+		if multiplayer.is_server():
+			for id: int in team.keys():
+				if not is_bot(id) and id!=1 and not multiplayer.get_peers().has(id): team.erase(id)
+			peer.refuse_new_connections = false
+			note("Back in the room.")
+		page()
+		_publish_game()
+		return
 	run_seed = int(c.seed)
 	harmless = bool(c.harmless)
 	var menu: Node = main.get_node_or_null("DebugMenu")
@@ -2365,7 +2952,7 @@ func _rewind_tick() -> void:
 		team[id].pos = main.player.position+Vector3([0,.55,-.55,.55,-.55][slot % 5],0,[0,0,0,.55,.55][slot % 5])
 	var c := _carry()
 	_rewind = {}
-	begin.rpc(team, run_seed, mode)
+	begin.rpc(team, run_seed, mode, kind)
 	_rewind_jump.call_deferred(c)
 
 ## Host: the run started again: on to the place (as `--coop-jump` does), then what was asked after it.
@@ -2468,6 +3055,11 @@ func _squad_rank(id: int, first: int) -> int:
 	return 1 if id==1 else 2
 
 ## 0.78: the inventory holds the survivor still (and the pointer free) for as long as it is open.
+## 0.85: a page of the mode's own is open (Survive the Night's Materializer).
+func _mode_page_open() -> bool:
+	var h = mission.get("hud") if mission!=null else null
+	return h!=null and is_instance_valid(h) and h.blocking()
+
 func _inventory_open() -> bool:
 	var inv_ui = main.get("inventory_ui")
 	return inv_ui!=null and bool(inv_ui.get("is_open"))
@@ -2485,9 +3077,123 @@ func resume() -> void:
 	local_menu = false
 	main._play()
 
+## 0.89: each player's own game tells their account how the game went (XP, coins, stats; server/accounts `match`),
+## once a game: at its results, or as a quit when they leave one still going. What it earned shows on the results.
+var _game_t0 := 0.0
+var _game_run := ""
+## 0.94: the host time of the team and infected now held (from the last snapshot; NetClock).
+var snap_t := -1.0
+## (host) when each player's last pose came in (NetClock), for drawing them between their words.
+var _pose_at := {}
+var account_report := {}
+func _report_game(how := "") -> void:
+	if _game_run == "" or mission == null or not team.has(local_id()): return
+	var run := _game_run
+	_game_run = ""
+	if not Account.signed(): return
+	var p: Dictionary = team[local_id()]
+	var result := how
+	if result == "":
+		if show_host_left: result = "done"
+		elif kind == "pvp":
+			var sc: Array = mission.get("score") if mission.get("score") is Array else [0, 0]
+			result = "draw" if int(sc[0]) == int(sc[1]) else ("win" if int(mission.get("last_win")) == side_of(local_id()) else "loss")
+		elif kind == "survive": result = "done"
+		else: result = "win" if mission.stage == Mission.WON else "loss"
+	var st := {"kills": int(p.get("kills", 0)), "headshots": int(p.get("heads", 0)), "revives": int(p.get("revives", 0)),
+		"shots": int(p.get("shots", 0)), "hits": int(p.get("hits", 0)), "taken": int(p.get("hurt", 0))}
+	if kind == "pvp":
+		st.merge({"deaths": int(p.get("deaths", 0)), "assists": int(p.get("assists", 0)), "damage": int(p.get("dmg", 0)),
+			"rounds": int(mission.get("round_no") if mission.get("round_no") != null else 0)})
+	elif kind == "survive": st["nights"] = maxi(0, int(mission.get("night") if mission.get("night") != null else 0) - 1)
+	else: st["chapters"] = chapters_loaded.size() + (1 if result == "win" else 0)
+	if kind == "mission" and result == "win": _chapter_cleared("riproom")
+	var took := int(Time.get_unix_time_from_system() - _game_t0)
+	var mine: Array = []
+	var won := accolades()
+	for a: String in won:
+		if local_id() in won[a] and mine.size() < 3: mine.append(a)
+	# 0.94: what the game earned was paid as it went (Rewards); the end adds the win, the first win of the day, the
+	# awards and the time played. Leaving: the world is about to be rebuilt, so Rewards (an autoload) finishes it.
+	if how == "quit":
+		Rewards.finish("quit", result, took, st, mine)
+		return
+	var r: Dictionary = await Rewards.finish("", result, took, st, mine)
+	if not is_inside_tree(): return
+	account_report = r
+	print("ACCOUNT_MATCH %s %s %s" % [kind, result, r])
+	if last_results and local_menu and active: main._show_menu("coop_results")
+
+## The results' line for what this game earned the player's account (signed in only), then the game's awards.
+func _earned_line(parent: Control) -> void:
+	if not account_report.is_empty() and account_report.has("xp"):
+		var t := "+%d XP  •  +%d coins" % [int(account_report.xp), int(account_report.coins)]
+		if int(account_report.get("level", 0)) > Rewards.level_at_start: t += "  •  Level %d" % int(account_report.level)
+		parent.add_child(main._label(t, 18))
+	_debrief(parent)
+
+## 0.94: the match debrief: each award of this game and who took it (ties share it), in a row of small cards.
+const ACCOLADE_STATS := [["mvp", ""], ["kills", "kills"], ["heads", "heads"], ["revives", "revives"], ["built", "built"],
+	["damage", "dmg"], ["streak", "best_streak"]]
+## award id -> the ids who took it: the most of each number in the squad (bots count, so a lone player with bots can
+## take them). MVP: most points in PvP, else kills + headshots + three a revive. Nothing when playing alone.
+func accolades() -> Dictionary:
+	var out := {}
+	if team.size() < 2: return out
+	for s: Array in ACCOLADE_STATS:
+		var best := 0
+		var who: Array = []
+		for id: int in team:
+			var p: Dictionary = team[id]
+			var v := _mvp_score(p) if s[0] == "mvp" else int(p.get(s[1], 0))
+			if v <= 0: continue
+			if v > best:
+				best = v
+				who = [id]
+			elif v == best: who.append(id)
+		if not who.is_empty(): out[s[0]] = who
+	return out
+
+func _mvp_score(p: Dictionary) -> int:
+	if kind == "pvp": return int(p.get("points", 0))
+	return int(p.get("kills", 0)) + int(p.get("heads", 0)) + 3 * int(p.get("revives", 0))
+
+func _debrief(parent: Control) -> void:
+	var won := accolades()
+	if won.is_empty(): return
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 10)
+	row.add_theme_constant_override("v_separation", 10)
+	row.alignment = FlowContainer.ALIGNMENT_CENTER
+	row.custom_minimum_size.x = 900
+	parent.add_child(row)
+	for a: String in won:
+		var names: Array = []
+		for id: int in won[a]: names.append(display_name(id))
+		var me: bool = local_id() in won[a]
+		var card := PanelContainer.new()
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(.03, .028, .03, .82)
+		st.border_color = Color(SleepType.SODIUM, .75) if me else Color(1, 1, 1, .08)
+		st.set_border_width_all(1)
+		st.border_width_top = 2
+		st.set_corner_radius_all(4)
+		st.content_margin_left = 14
+		st.content_margin_right = 14
+		st.content_margin_top = 8
+		st.content_margin_bottom = 8
+		card.add_theme_stylebox_override("panel", st)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		card.add_child(col)
+		col.add_child(SleepType.kicker(Rewards.accolade_name(a), 12, Color(SleepType.SODIUM, .9) if me else Color(SleepType.BONE, .55), 2))
+		col.add_child(SleepType.label(", ".join(names), SleepType.text(600), 17, SleepType.BONE))
+		row.add_child(card)
+
 func results() -> void:
 	if not show_host_left and multiplayer.is_server() and team.size()>1: send_state(true)
 	last_results = true
+	_report_game()
 	local_menu = true
 	main._show_menu("coop_results")
 	get_tree().paused = false
@@ -2549,6 +3255,14 @@ var _screen_time := -1.0
 ## at PILCST's. A debug jump past the mart's board never shows the board: the same steps are caught up behind the
 ## chapter screen (`_catch_up`), so the street behind is let go of and the college's people are loaded, as in play.
 var chapters_loaded := {}
+var _credited_chapters := {}
+
+func _chapter_cleared(key: String) -> void:
+	if key == "" or _credited_chapters.has(key): return
+	_credited_chapters[key] = true
+	Rewards.add("chapter")
+	Rewards.add("ch." + key)
+	if mode == "hard": Rewards.add("chh." + key)
 var _load_key := ""
 var _catching := false
 
@@ -2564,6 +3278,8 @@ func _start_chapter_load() -> void:
 	# 0.73: through Doctor Louie's door: the hospital put away and let go of, the Rip Room built, its runners loaded.
 	var to_rip := bool(mission.stage>=Mission.RIPROOM or bool(mission.flags.get("rip_out",false)))
 	_load_key = "riproom" if to_rip else ("hospital" if to_hospital else ("city" if to_city else "backstreets"))
+	# 0.94: the chapter behind this board is cleared: each player's own game counts it for their account.
+	_chapter_cleared(str({"backstreets": "mart", "city": "school", "hospital": "outer", "riproom": "hospital"}.get(_load_key, "")))
 	if to_rip:
 		_load_title = "The Rip Room"
 		_load_steps.append(["Putting the hospital away",_step_leave_hospital])
@@ -2845,17 +3561,18 @@ func _board_ready() -> void:
 ## The board's rows: everyone, most kills first.
 func _board_grid() -> void:
 	var grid := GridContainer.new()
-	grid.columns = 7
+	grid.columns = 8
 	grid.add_theme_constant_override("h_separation",16)
 	main.menu_content.add_child(grid)
-	for s in ["Survivor","Kills","Damage taken","Ammo used","Hits","Revives",""]: grid.add_child(_head_cell(s))
+	for s in ["Survivor","Kills","Damage taken","Ammo used","Hits","Revives","Ping",""]: grid.add_child(_head_cell(s))
 	var ids := team.keys()
 	ids.sort_custom(func(a,b): return team[a].kills>team[b].kills)
 	for id in ids:
 		var p: Dictionary = team[id]
 		var ready: bool = bool(p.get("next_ready",false)) or is_bot(id)
-		grid.add_child(_name_cell(display_name(id)))
+		grid.add_child(name_block(id,_name_cell(display_name(id))))
 		for v in [p.kills,p.hurt,p.shots,p.hits,p.revives]: grid.add_child(_stat_cell(str(v)))
+		grid.add_child(_stat_cell(ping_text(id)))
 		var r := SleepType.kicker("Ready" if ready else "...",15,Color(.36,.78,.46) if ready else Color(SleepType.BONE,.5),2)
 		grid.add_child(r)
 
@@ -2920,8 +3637,18 @@ func build_overlay(kind: String) -> void:
 		# 0.67: the graphics, sound and display settings from the pause (the game goes on meanwhile).
 		main._button("Options",func(): main._show_menu("options"))
 	else:
-		main.menu_content.add_child(main._label("Match Results",34))
-		main.menu_content.add_child(main._label(Mission.END_TITLE if mission.stage==Mission.WON else mission.text_line,22))
+		# 0.88: the mode's own closing screen (Survive's awards, PvP's board), and again from the same room.
+		if not show_host_left and mission.has_method("final_screen"): mission.final_screen(main.menu_content)
+		else: main.menu_content.add_child(main._label("Match Results",34))
+		_earned_line(main.menu_content)
+		# 0.94: the connection dropped in a Survive the Night or PvP game: straight back into it (drop-in).
+		if can_rejoin(): main._button("Rejoin", rejoin)
+		if peer!=null and multiplayer.is_server() and not show_host_left: main._button("Play again",rematch)
+		elif not show_host_left: main.menu_content.add_child(main._label("The host can start another from the room.",15))
+		if not show_host_left and mission.has_method("final_screen"):
+			main._button("Leave game",func(): end_session(); main._restart())
+			return
+		main.menu_content.add_child(main._label(Mission.END_TITLE if mission.stage==Mission.WON and mission.get("survive")!=true else mission.text_line,22))
 		var grid := GridContainer.new()
 		grid.columns = 6
 		grid.add_theme_constant_override("h_separation",16)
@@ -2935,3 +3662,258 @@ func build_overlay(kind: String) -> void:
 			for v in [p.kills,p.hurt,p.shots,p.hits,p.revives]: grid.add_child(_stat_cell(str(v)))
 	main._button("Leave game",func(): end_session(); main._restart())
 
+# ---------------------------------------------------------------- 0.89: rooms on the Sleep server, codes, Quick Play, invites
+
+## The most a room holds: twelve a side in PvP.
+const MAX_PLAYERS := 24
+## The room this host has on the Sleep server (its code friends type, "" until the server gives one), who may find it,
+## and the code of the room this player joined.
+var room_code := ""
+var room_privacy := "public"
+var joined_code := ""
+var _room_dirty := false
+var _room_sent_at := -100.0
+var _room_opening := false
+var _quick_skip: Array = []
+
+## Kept on the Sleep server while hosting: sent when something changes (at most once a second) and every 40 s, so the
+## server knows the room is still there (it forgets one after 75 s).
+func _room_tick(_delta: float) -> void:
+	var hosting := peer != null and multiplayer.is_server()
+	if not hosting or not Account.signed():
+		return
+	var t := Time.get_ticks_msec() * .001
+	if (_room_dirty and t - _room_sent_at >= 1.0) or t - _room_sent_at >= 40.0:
+		_room_dirty = false
+		_room_sent_at = t
+		_room_send()
+
+func _room_fields() -> Dictionary:
+	var members: Array = []
+	for id: int in team:
+		var a := int(team[id].get("acc", 0))
+		if a > 0: members.append(a)
+	return {"kind": kind, "title": str(KINDS[kind].listing), "max": max_team(), "p": humans(), "b": team.size() - humans(),
+		"st": "playing" if active else "lobby", "version": lobby.version, "privacy": room_privacy, "dropin": dropin_open(),
+		"listing": _listing(), "members": members}
+
+func _room_send() -> void:
+	var f := _room_fields()
+	if room_code != "":
+		f["code"] = room_code
+		Account.update_room(f)
+		return
+	if _room_opening: return
+	_room_opening = true
+	var code: String = await Account.open_room(f)
+	_room_opening = false
+	if peer == null or not multiplayer.is_server():
+		if code != "": Account.close_room()
+		return
+	room_code = code
+	if code == "": return
+	if Account.party_leader(): Account.party_to_room(code)
+	_publish_game()
+	if ui != null and ui.visible: ui.refresh_room()
+
+## Whether a player may still come in once the game has begun (drop-in: they take an AI's place, or a free one).
+## 0.94: Survive the Night and PvP, while the game goes on (their world is all in what the host sends: the night, what
+## is built, the rounds). The story's chapters, seals and escorts can't be rebuilt half way: it stays shut once begun.
+func dropin_open() -> bool:
+	if peer == null or not multiplayer.is_server() or not active or mission == null or show_host_left: return false
+	if not kind in DROPIN_KINDS or int(mission.stage) >= Mission.OVER: return false
+	return team.size() < max_team() or team.keys().any(func(i): return is_bot(i))
+
+const DROPIN_KINDS := ["survive", "pvp"]
+
+## 0.94 (host): a player came into a game already going (drop-in, or back after their connection dropped). They take
+## an AI's place (where it stood, its side: in PvP the side with fewer players), or a free place beside the host; their
+## game is begun with the squad as it is now, and the rest follows (snapshots; what is built: ready_for_state).
+func _drop_in(id: int, wanted: int, look: Dictionary, player_name: String) -> void:
+	if team.has(id): return
+	if not dropin_open():
+		peer.disconnect_peer(id)
+		return
+	var lead: Dictionary = team.get(1, team.values()[0])
+	var at: Vector3 = lead.pos
+	var side := 0
+	if kind == "pvp": side = 0 if side_count(0, true) <= side_count(1, true) else 1
+	var ai: Array = team.keys().filter(func(i): return is_bot(i))
+	if kind == "pvp":
+		var same: Array = ai.filter(func(i): return side_of(i) == side)
+		if not same.is_empty() or team.size() >= max_team(): ai = same if not same.is_empty() else ai
+	var slot := wanted
+	var replaced := 0
+	var replaced_hp: int = Mission.MAX_HP
+	if not ai.is_empty() and (team.size() >= max_team() or kind == "pvp"):
+		var b: int = ai[0]
+		replaced = b
+		replaced_hp = int(team[b].hp)
+		at = team[b].pos
+		side = side_of(b)
+		slot = int(team[b].slot)
+		team.erase(b)
+		if bots != null: bots.remove(b)
+	elif team.size() >= max_team():
+		peer.disconnect_peer(id)
+		return
+	else:
+		var forward := Vector3(-sin(float(lead.yaw)), 0, -cos(float(lead.yaw)))
+		var g: Vector3 = mission.ground((lead.pos as Vector3) - forward * 1.8)
+		if g.is_finite(): at = g
+	register_member(id, slot, look, player_name)
+	var p: Dictionary = team[id]
+	p.pos = at
+	p.side = side
+	p.ready = true
+	p.kits = int(MODES[mode].kits)
+	p.heal_t = -1.0
+	p.held = false
+	p.rifle = int(MODES[mode].rifle) > 0
+	# (PvP: the AI's kit, its life in the round under way, and a place at the base once their game is up.)
+	if mission.has_method("dropped_in"): mission.dropped_in(id, replaced, replaced_hp)
+	print("COOP_DROPIN %d as slot %d side %d at %s (team %d)" % [id, slot, side, at, team.size()])
+	begin.rpc_id(id, team, run_seed, mode, kind, rules)
+	party_line.rpc("", "%s joined the squad." % display_name(id))
+	_publish_game()
+
+## 0.94: where this game was joined from (its listing, or its room code), kept through the world's reload so a player
+## whose connection dropped in a Survive the Night or PvP game can go straight back in (`rejoin`).
+static var rejoin_how := {}
+static var rejoin_now := false
+var _joined_listing := {}
+var _lost_connection := false
+var _host_closed := false
+var _joined_address := ""
+
+## (from the host, as it closes the game on purpose: nothing to rejoin)
+@rpc("authority","call_remote","reliable")
+func host_closing() -> void:
+	_host_closed = true
+
+func can_rejoin() -> bool:
+	return show_host_left and _lost_connection and not _host_closed and kind in DROPIN_KINDS and not _join_how().is_empty()
+
+## How this game was joined: by its room code, from a listing, or by address.
+func _join_how() -> Dictionary:
+	if joined_code != "": return {"code": joined_code}
+	if not _joined_listing.is_empty(): return {"listing": _joined_listing.duplicate()}
+	if _joined_address != "": return {"address": _joined_address, "port": host_port}
+	return {}
+
+## From the results after the connection dropped: back to the menu (the world rebuilt), then into the same game.
+func rejoin() -> void:
+	rejoin_how = _join_how()
+	rejoin_now = true
+	end_session()
+	main._restart()
+
+## (after the reload) the Multiplayer screen, then the game left.
+func _rejoin_after_reload() -> void:
+	if not rejoin_now: return
+	rejoin_now = false
+	for i in 30: await get_tree().process_frame
+	if not is_inside_tree() or peer != null: return
+	page()
+	note("Rejoining…")
+	var how := rejoin_how
+	rejoin_how = {}
+	if how.has("code"): join_code(str(how.code))
+	elif how.has("listing"): join_listing(how.listing)
+	elif how.has("address"):
+		address = str(how.address)
+		host_port = int(how.port)
+		join_game()
+
+## The host: who may find the room. Public is in everyone's list and Quick Play; friends see it in their list; by invite
+## only the code (or an invite) brings anyone in.
+func set_privacy(p: String) -> void:
+	if not p in ["public", "friends", "invite"] or peer == null or not multiplayer.is_server(): return
+	room_privacy = p
+	_publish_game()
+	if ui != null and ui.visible: ui.refresh_room()
+
+## A room by the code a friend gave.
+func join_code(code: String) -> void:
+	if peer != null: return
+	note("Looking for room %s…" % code.strip_edges().to_upper())
+	var room: Dictionary = await Account.room_by_code(code)
+	if peer != null: return
+	if room.has("error"):
+		note(str(room.error))
+		return
+	join_room(room)
+
+## A room from the Sleep server (by code, Quick Play, an invite, the party leader's).
+func join_room(room: Dictionary) -> void:
+	if peer != null or active or room.is_empty(): return
+	var g: Dictionary = (room.get("listing", {}) as Dictionary).duplicate() if room.get("listing", {}) is Dictionary else {}
+	if g.is_empty():
+		note("That room can't be reached.")
+		return
+	if str(room.get("st", "lobby")) == "playing" and not bool(room.get("dropin", false)):
+		note("That game has already started.")
+		return
+	if int(room.get("p", 0)) >= int(room.get("max", 5)):
+		note("That room is full.")
+		return
+	g["host"] = str(room.get("name", "the host"))
+	g["same_version"] = str(room.get("version", "")) == lobby.version
+	g["id"] = str(g.get("lid", ""))
+	joined_code = str(room.get("code", ""))
+	join_listing(g)
+
+## Quick Play: the best open room of that game; none open, this player hosts one (and the next Quick Play finds it).
+func quick_play(k: String) -> void:
+	if peer != null: return
+	if not Account.signed():
+		note("Sign in to use Quick Play.")
+		return
+	note("Finding a game…")
+	var room: Dictionary = await Account.quickplay(k, _quick_skip)
+	if peer != null: return
+	if room.has("error"):
+		note(str(room.error))
+		return
+	if room.is_empty():
+		set_kind(k)
+		room_privacy = "public"
+		host_public()
+		return
+	_quick_skip.append(str(room.get("code", "")))
+	if _quick_skip.size() > 8: _quick_skip.pop_front()
+	join_room(room)
+
+## Live news from the Sleep server: the party's leader took the party to a room (follow, when free).
+func _live_event(e: Dictionary) -> void:
+	match str(e.get("t", "")):
+		"party_room":
+			var room = e.get("room")
+			if room is Dictionary and peer == null and not active and not Account.party_leader():
+				note("Your party's leader is in a room: joining them.")
+				join_room(room)
+
+## The host sends a player out of the room (before the game begins).
+func kick(id: int) -> void:
+	if peer == null or not multiplayer.is_server() or active or id == 1 or not team.has(id): return
+	if is_bot(id):
+		team.erase(id)
+		roster.rpc(team)
+		draw_roster()
+		return
+	party_line.rpc("", "%s was removed from the room." % display_name(id))
+	kicked.rpc_id(id)
+	team.erase(id)
+	roster.rpc(team)
+	draw_roster()
+	get_tree().create_timer(.5, true, false, true).timeout.connect(_drop_peer.bind(id))
+
+func _drop_peer(id: int) -> void:
+	if peer != null: peer.disconnect_peer(id)
+
+@rpc("authority","reliable")
+func kicked() -> void:
+	if not is_inside_tree(): return
+	end_session()
+	note("The host removed you from the room.")
+	page()

@@ -309,7 +309,9 @@ func route(from: Vector3, to: Vector3, max_nodes := 4000) -> PackedVector3Array:
 	if _routes.size() > 256:
 		_routes.clear()
 	out = _route(a, b, max_nodes)
-	_routes[key] = [now, out]
+	# (0.85: a route out of time is no answer: not kept.)
+	if not nav.search_aborted:
+		_routes[key] = [now, out]
 	return out
 
 func _route(a: int, b: int, max_nodes: int) -> PackedVector3Array:
@@ -332,6 +334,11 @@ func _route(a: int, b: int, max_nodes: int) -> PackedVector3Array:
 			continue
 		closed[here] = true
 		expanded += 1
+		# 0.85: the caller's time limit (`nav.search_deadline`) holds here too: a goal the graph cannot reach (the squad
+		# behind its walls in Survive the Night) had a route walk all 4000 nodes, 15-30 ms in one tick.
+		if nav.search_deadline > 0 and expanded % 16 == 0 and Time.get_ticks_usec() > nav.search_deadline:
+			nav.search_aborted = true
+			return out
 		if here == b:
 			found = true
 			break

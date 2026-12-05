@@ -7,8 +7,15 @@
   export   build the pieces -> game/assets/characters/gear/gear_<id>.glb (+ gear.json)
   preview  fit sheets: each piece on two survivors, idle and mid-run, front and three-quarter -> work/v79/gear/<id>.png
   full     the full-loadout sheet -> work/v79/gear/full_loadout.png
-  icons    256 px item icons -> game/assets/ui/items/<id>.png
+  icons    256 px item icons -> game/assets/ui/items/<id>.png (Blender; the 0.89 cos_ pieces only, unless
+           iconsdir=<dir> says where else to put them)
   check    poke-through numbers for every piece on every survivor (and 3 bulky outfits) through the town clips
+  fits     0.89: each face piece on all five survivors, their own hair on -> work/v89/cosmetics/gear/<id>_fit.png
+  combos   0.89: head and face pieces worn together -> work/v89/cosmetics/gear/combos.png
+
+0.89 (Sleepy Store): sixteen cos_ pieces, ten for the head and six for the face (slot "face"). Build them alone with
+only=cos_...: their cache, textures and sheets go to work/v89/cosmetics/gear, gear.json gets their entries merged in
+(every other entry is kept as it is) and each entry says hides_hair.
 
 Pieces are built in layer order (trousers, boots, leg guards, jackets, shoulder plates, helmets, backpack): each layer is
 fitted outside the bodies and outside the cached pieces of the layers under it.
@@ -18,6 +25,7 @@ import math
 import os
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector
@@ -38,9 +46,10 @@ HEAD = ["cap_baseball", "beanie", "hardhat", "helmet_tactical", "helmet_riot"]
 ITEMS = {}
 
 
-def item(gid, slot, name, refs=()):
+def item(gid, slot, name, refs=(), hides_hair=None):
     def deco(fn):
-        ITEMS[gid] = dict(id=gid, slot=slot, name=name, build=fn, refs=list(refs))
+        ITEMS[gid] = dict(id=gid, slot=slot, name=name, build=fn, refs=list(refs),
+                          hides_hair=(slot == "head") if hides_hair is None else bool(hides_hair))
         return fn
     return deco
 
@@ -1704,6 +1713,1516 @@ def build_backpack(arm, body, W, refs):
     return ob, spec, dict(size=1024, nrm_size=512)
 
 
+# ================================================================ 0.89: Sleepy Store cosmetics (head and face)
+#
+# Ten head pieces and six face pieces. They are built, cached and previewed under work/v89/cosmetics/gear (the 0.78
+# pieces' work/v79 cache is only read, never written). A face piece is worn with the hair showing (the balaclava
+# aside), so what goes round the head (ties, temples, ear loops, the headlamp's strap) lies on the survivors' own hair
+# where it is thin and presses into it where it is thick (scalp_point).
+
+COS_WORK = os.path.join(gk.ROOT, "work", "v89", "cosmetics", "gear")
+COS_CACHE = os.path.join(COS_WORK, "cache")
+COS_TEX = os.path.join(COS_WORK, "tex")
+COS_HEAD = ["cos_cap_red", "cos_cap_navy", "cos_cap_olive", "cos_beanie_red", "cos_beanie_olive", "cos_beanie_grey",
+            "cos_hardhat_white", "cos_bucket_hat", "cos_bucket_hat_camo", "cos_headlamp"]
+COS_FACE = ["cos_bandana_red", "cos_bandana_black", "cos_surgical_mask", "cos_sunglasses", "cos_glasses",
+            "cos_balaclava"]
+COS = COS_HEAD + COS_FACE
+HC = np.asarray(HEAD_C, np.float32)
+_COS = {}
+
+
+def is_cos(gid):
+    return gid.startswith("cos_")
+
+
+def work_of(gid):
+    return COS_WORK if is_cos(gid) else gk.WORK
+
+
+def cache_of(gid):
+    return COS_CACHE if is_cos(gid) else gk.CACHE
+
+
+def save_cos_ref(gid, ob):
+    co, tri, _, _ = gk.mesh_arrays(ob)
+    tri = gk.outward_only(co, tri)
+    os.makedirs(COS_CACHE, exist_ok=True)
+    np.savez_compressed(os.path.join(COS_CACHE, "gear_%s.npz" % gid), co=co, tri=tri)
+
+
+def cos_refs():
+    """The five survivors' own hair (rest pose), cached once: what the straps of the face pieces go over."""
+    path = os.path.join(COS_CACHE, "hair_refs.npz")
+    if os.path.exists(path):
+        return
+    os.makedirs(COS_CACHE, exist_ok=True)
+    data = {}
+    for key in gk.SURVIVORS:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        obs = gk._import(os.path.join(SURV_DIR, key + ".glb"))
+        cl, tl, base = [], [], 0
+        for o in obs:
+            if o.type == "MESH" and "hair" in o.name.lower():
+                co, tri, _, _ = gk.mesh_arrays(o)
+                cl.append(co)
+                tl.append(tri + base)
+                base += len(co)
+        if cl:
+            data[key + "_co"] = np.concatenate(cl)
+            data[key + "_tri"] = np.concatenate(tl)
+        print("HAIR REF", key, base)
+    np.savez_compressed(path, **data)
+
+
+def hair_tree():
+    if "hair" not in _COS:
+        path = os.path.join(COS_CACHE, "hair_refs.npz")
+        refs = []
+        if os.path.exists(path):
+            d = dict(np.load(path))
+            refs = [(k, d[k + "_co"], d[k + "_tri"]) for k in gk.SURVIVORS if k + "_co" in d]
+        _COS["hair"] = gk.union_tree(refs) if refs else None
+    return _COS["hair"]
+
+
+def noear_tree(refs):
+    """The head hull without the ears: temples and ear loops pass over and behind the ears, not round their outside."""
+    def keep(c):
+        ear = (np.abs(c[:, 0]) > 0.079) & (c[:, 1] > -0.065) & (c[:, 1] < 0.02) & (c[:, 2] > 1.60) & (c[:, 2] < 1.72)
+        return (c[:, 2] > 1.50) & (np.abs(c[:, 0]) < 0.2) & ~ear
+    return gk.union_tree(refs, keep=keep)
+
+
+def body_head_trees(refs):
+    """One BVH per body (head and neck): a ray from inside leaves each body at its own skin, so the largest of those
+    distances clears every body's skin while the collars and hoods outside it are left out."""
+    out = []
+    for _, co, tri in refs:
+        c = co[tri].mean(axis=1)
+        t = tri[(c[:, 2] > 1.45) & (np.abs(c[:, 0]) < 0.2)]
+        if len(t):
+            out.append(gk.tree(co, t))
+    return out
+
+
+def inside_out(trees, o, d, dist=0.3):
+    best = None
+    for tr in trees:
+        hit = gk.hull_hit(tr, o, d, dist)
+        if hit is not None:
+            r = (hit - o).dot(d)
+            best = r if best is None else max(best, r)
+    return best
+
+
+def scalp_point(tr, o, d_in, clear=0.0025, max_hair=0.006):
+    """Where a ray from o along d_in meets the head, out by `clear`, or on the survivors' hair where that is thicker
+    (up to max_hair: a strap presses thick hair down)."""
+    d_in = Vector(d_in).normalized()
+    o = Vector(o)
+    h = gk.hull_hit(tr, o, d_in, 1.0)
+    if h is None:
+        return None
+    off = clear
+    ht = hair_tree()
+    if ht is not None and max_hair > clear:
+        hh = gk.hull_hit(ht, o, d_in, 1.0)
+        if hh is not None:
+            off = max(clear, min((h - hh).dot(d_in) + 0.0012, max_hair))
+    return h - d_in * off
+
+
+def ring_smooth(vals, rounds=4, closed=True):
+    """Max-smoothing along a ring or a line: the dips filled a little, never moved inwards."""
+    v = np.asarray(vals, np.float64)
+    req = v.copy()
+    for _ in range(rounds):
+        if closed:
+            avg = (np.roll(v, 1) + np.roll(v, -1) + 2 * v) / 4
+        else:
+            avg = v.copy()
+            avg[1:-1] = (v[:-2] + v[2:] + 2 * v[1:-1]) / 4
+        v = np.maximum(req, avg)
+    return v
+
+
+def envelope(R, orgs, dirs, iters=80, lock=()):
+    """Radii along a line of rays (origin, direction) pushed out until each point is on or outside the chord of its
+    two neighbours: cloth stretched over a nose or a chin instead of following every hollow."""
+    R = [float(r) for r in R]
+    n = len(R)
+    P = [orgs[k] + dirs[k] * R[k] for k in range(n)]
+    for _ in range(iters):
+        moved = False
+        for k in range(1, n - 1):
+            if k in lock:
+                continue
+            a, b = P[k - 1], P[k + 1]
+            o, u = orgs[k], dirs[k]
+            e = b - a
+            w = a - o
+            uu, ue, ee, uw, ew = u.dot(u), u.dot(e), e.dot(e), u.dot(w), e.dot(w)
+            det = ue * ue - uu * ee
+            if abs(det) < 1e-12:
+                continue
+            t = (ue * ew - uw * ee) / det
+            s = (ue * uw - uu * ew) / det
+            if 0.0 <= s <= 1.0 and t > R[k] + 1e-5:
+                R[k] = t
+                P[k] = o + u * t
+                moved = True
+        if not moved:
+            break
+    return R
+
+
+def spline(ctrl, n, closed=True):
+    """Catmull-Rom through control points, n samples."""
+    P = [np.asarray(c, np.float64) for c in ctrl]
+    m = len(P)
+    segs = m if closed else m - 1
+    out = []
+    for k in range(n):
+        t = k / n * segs if closed else k / (n - 1) * segs
+        i = min(int(math.floor(t)), segs - 1)
+        f = t - i
+
+        def g(q):
+            return P[q % m] if closed else P[max(0, min(m - 1, q))]
+        p0, p1, p2, p3 = g(i - 1), g(i), g(i + 1), g(i + 2)
+        out.append(0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f
+                          + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f))
+    return out
+
+
+def blob(name, centre, axes, radii, part_name, n_u=14, n_v=9, lump=0.0, seed=0.0):
+    """An ellipsoid on three axes (a knot, a nose pad), optionally lumpy."""
+    c = Vector(centre)
+    ax = [Vector(a).normalized() for a in axes]
+    rows = []
+    for i in range(n_v):
+        th = math.pi * (0.03 + 0.94 * i / (n_v - 1))
+        row = []
+        for j in range(n_u):
+            ph = math.tau * j / n_u
+            k = 1.0 + lump * math.sin(3 * ph + seed) * math.sin(2 * th + seed * 0.7)
+            row.append(c + (ax[0] * (math.sin(th) * math.cos(ph) * radii[0]) + ax[1] * (math.sin(th) * math.sin(ph) * radii[1])
+                            + ax[2] * (math.cos(th) * radii[2])) * k)
+        rows.append(row)
+    ob = gk.grid(name, rows, True, part_name)
+    gk.cap_ends(ob)
+    gk.face_out(ob, centre=c)
+    return ob
+
+
+def merge(ob, dist=1e-6):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=dist)
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def torus(name, centre, normal, radius, tube_r, part_name, n=12):
+    nrm = Vector(normal).normalized()
+    u = nrm.orthogonal().normalized()
+    v = nrm.cross(u)
+    pts = [Vector(centre) + (u * math.cos(k / n * math.tau) + v * math.sin(k / n * math.tau)) * radius for k in range(n)]
+    return gk.tube(name, pts, tube_r, part_name, ring=6, closed=True, up=lambda q: nrm)
+
+
+def az_np(P):
+    rel = P - HC
+    return np.arctan2(rel[:, 0], -rel[:, 1])
+
+
+def tint_like(c, base, target):
+    """target colour carrying the light and dark of the painted cloth c (painted from base)."""
+    lum = c.mean(axis=1) / max(float(np.mean(base)), 1e-4)
+    return np.asarray(target, np.float32)[None, :] * lum[:, None]
+
+
+def blend_to_bone(ob, bone, z0, z1):
+    """Above z1 a vertex follows `bone` alone, below z0 it keeps its weights, blended between."""
+    groups = {g.index: g.name for g in ob.vertex_groups}
+    if bone not in [g.name for g in ob.vertex_groups]:
+        ob.vertex_groups.new(name=bone)
+    vg = {g.name: g for g in ob.vertex_groups}
+    for v in ob.data.vertices:
+        t = min(1.0, max(0.0, (v.co.z - z0) / max(z1 - z0, 1e-6)))
+        t = t * t * (3 - 2 * t)
+        if t <= 0.0:
+            continue
+        old = {groups[g.group]: g.weight for g in v.groups if g.group in groups}
+        tot = sum(old.values()) or 1.0
+        new = {k: (1 - t) * w / tot for k, w in old.items()}
+        new[bone] = new.get(bone, 0.0) + t
+        for k in list(old):
+            vg[k].remove([v.index])
+        for k, w in new.items():
+            if w > 1e-4:
+                vg[k].add([v.index], w, "REPLACE")
+    gk.clean_groups(ob)
+
+
+# ---------------------------------------------------------------- caps
+
+def cos_cap(refs, color, under):
+    """The 0.78 cap's crown with its bill rooted in the crown's own rim (tucked 2 mm in: no light between them), a
+    sweatband inside, panel seams, stitched bill rows and an eyelet on each panel."""
+    tr = head_tree(refs)
+    band = lambda a: 1.728 - 0.040 * (1 - math.cos(a)) / 2
+    rows, azs, phib, r = head_dome(tr, 36, 9, band, 0.010, 0.005)
+    rows = cap_ring(rows)
+    n_a = len(azs)
+    dome = gk.grid("CapDome", rows, True, "crown")
+    gk.face_out(dome, centre=HEAD_C)
+    gk.solidify(dome, 0.0035)
+
+    def rim_at(a, ri=-1):
+        x = (a % math.tau) / math.tau * n_a
+        j0 = int(math.floor(x)) % n_a
+        f = x - math.floor(x)
+        return rows[ri][j0].lerp(rows[ri][(j0 + 1) % n_a], f)
+    brows = []
+    n_b, a_max = 19, 1.12
+    for ri in range(8):
+        t = ri / 7
+        row = []
+        for k in range(n_b):
+            a = -a_max + 2 * a_max * k / (n_b - 1)
+            base_p = rim_at(a)
+            base_p = base_p - horiz(base_p) * 0.002 + Vector((0, 0, -0.0012))
+            h = Vector((math.sin(a), -math.cos(a), 0.0))
+            span = math.cos(min(1.0, abs(a) / a_max) * math.pi / 2) ** 0.55
+            ext = 0.072 * span * t
+            side = (math.sin(a) / math.sin(a_max)) ** 2
+            p = base_p + h * ext + Vector((0, 0, -ext * 0.28 - 0.020 * side * t * min(1.0, 2.2 * span) - 0.003 * t))
+            p.z += 0.005 * (1 - side) * math.sin(math.pi * t) * 0.5
+            row.append(p)
+        brows.append(row)
+    bill = gk.grid("CapBill", brows, False, "bill")
+    gk.face_out(bill, outward=lambda c: Vector((0, 0, 1)))
+    gk.solidify(bill, 0.0036, offset=0.0)
+    sb0 = [p - (p - HEAD_C).normalized() * 0.0041 + Vector((0, 0, -0.0008)) for p in rows[-1]]
+    sb1 = [rows[-1][j].lerp(rows[-2][j], 0.55) for j in range(n_a)]
+    sb1 = [p - (p - HEAD_C).normalized() * 0.0041 for p in sb1]
+    sweat = gk.grid("Sweatband", [sb1, sb0], True, "band")
+    gk.face_out(sweat, centre=HEAD_C)
+    gk.solidify(sweat, 0.0008)
+    top = HEAD_C + Vector((0, 0, float(r[0].mean())))
+    button = gk.cylinder("Button", top + Vector((0, 0, 0.0012)), (0, 0, 1), 0.0072, 0.0045, "crown", seg=12)
+    ob = gk.join([dome, bill, sweat, button], "Cap")
+    gk.rigid(ob, {"head": 1.0})
+    seam_as = [k * math.pi / 3 for k in range(6)]
+    E = np.array([rim_at(math.pi / 6 + k * math.pi / 3, 3)[:] for k in range(6)], np.float32)
+
+    def crown_extra(P, N, A, B, U, c, rough, metal, h):
+        rel = P - HC
+        az = np.arctan2(rel[:, 0], -rel[:, 1])
+        rxy = np.hypot(rel[:, 0], rel[:, 1])
+        dmin = np.full(len(P), 9.0, np.float32)
+        for s in seam_as:
+            dmin = np.minimum(dmin, np.abs(((az - s + math.pi) % math.tau) - math.pi) * rxy)
+        up = (rel[:, 2] > 0.022).astype(np.float32)
+        seam = gk.smooth(0.0015, 0.0, dmin) * up
+        c = gk.mix(c, c * 0.5, seam * 0.8)
+        h -= 0.0005 * seam
+        h += 0.0002 * gk.smooth(0.0050, 0.0018, dmin) * up
+        dash = (np.sin(P[:, 2] * 1500.0) > -0.2).astype(np.float32)
+        st = gk.smooth(0.0006, 0.0002, np.abs(dmin - 0.0030)) * dash * up
+        c = gk.mix(c, c * 0.6, st * 0.75)
+        h -= 0.0001 * st
+        for e in E:
+            d = np.linalg.norm(P - e, axis=1)
+            ring = gk.smooth(0.0029, 0.0023, d) * gk.smooth(0.0011, 0.0017, d)
+            c = gk.mix(c, c * 0.55, ring * 0.8)
+            h += 0.00015 * ring
+            c = gk.mix(c, np.array((0.012, 0.012, 0.012), np.float32), gk.smooth(0.0012, 0.0008, d))
+        bz = 1.728 - 0.040 * (1 - np.cos(az)) / 2
+        low = (rel[:, 2] < 0.08).astype(np.float32)
+        bs = gk.smooth(0.0006, 0.0002, np.abs(P[:, 2] - bz - 0.0075)) * (np.sin(az * 260.0) > -0.3) * low
+        c = gk.mix(c, c * 0.6, bs * 0.6)
+        near = gk.smooth(0.020, 0.0, P[:, 2] - bz) * low
+        c = gk.mix(c, c * 1.2 + 0.015, near * gk.smooth(0.5, 0.75, gk.fbm(P, 40.0, 3, 3)) * 0.30)
+        return c, rough, metal, h
+
+    def bill_extra(P, N, A, B, U, c, rough, metal, h):
+        t = 1.0 - U[:, 1]
+        dash = (np.sin(U[:, 0] * 900.0) > -0.25).astype(np.float32)
+        st = np.zeros(len(P), np.float32)
+        for k in range(7):
+            st = np.maximum(st, gk.smooth(0.010, 0.004, np.abs(t - (0.40 + 0.09 * k))))
+        st *= dash
+        c = gk.mix(c, c * 0.6, st * 0.75)
+        h -= 0.0001 * st
+        c = gk.mix(c, np.asarray(under, np.float32), gk.smooth(-0.2, -0.6, N[:, 2]) * 0.9)
+        c = gk.mix(c, c * 1.3 + 0.012, gk.smooth(0.05, 0.0, 1.0 - t) * 0.35)
+        return c, rough, metal, h
+    spec = {"crown": dict(kind="cloth", color=color, rough=0.9, wear=0.35, dirt=0.15, wrinkle=0.6, extra=crown_extra),
+            "bill": dict(kind="cloth", color=color, rough=0.88, wear=0.45, dirt=0.15, wrinkle=0.4, extra=bill_extra),
+            "band": dict(kind="cloth", color=(0.040, 0.038, 0.036), rough=0.92, wear=0.2, dirt=0.2)}
+    return ob, spec, dict(size=512)
+
+
+@item("cos_cap_red", "head", "Red Cap")
+def build_cos_cap_red(arm, body, W, refs):
+    return cos_cap(refs, (0.40, 0.030, 0.032), (0.30, 0.025, 0.026))
+
+
+@item("cos_cap_navy", "head", "Navy Cap")
+def build_cos_cap_navy(arm, body, W, refs):
+    return cos_cap(refs, (0.028, 0.042, 0.105), (0.022, 0.032, 0.080))
+
+
+@item("cos_cap_olive", "head", "Olive Cap")
+def build_cos_cap_olive(arm, body, W, refs):
+    return cos_cap(refs, (0.150, 0.160, 0.080), (0.110, 0.118, 0.060))
+
+
+# ---------------------------------------------------------------- beanies
+
+def cos_beanie(refs, color, heather=False, seed=0):
+    """The 0.78 beanie's shape, knitted: ribs with stitches up them, a gathered crown, a folded cuff."""
+    band = lambda a: 1.698 - 0.030 * (1 - math.cos(a)) / 2
+    tr, rows, azs, phib, r = head_rows(refs, band, n_t=11, clear_top=0.016, clear_band=0.0065)
+    for i in range(5):
+        k = (5 - i) / 5.0
+        rows[i] = [p + Vector((0, 0.012 * k, 0.005 * k)) for p in rows[i]]
+    dome = dome_part("BeanieDome", rows, "knit", 0.004)
+    cuff_rows = [ring_out(rows[-1], 0.0045, -0.003), ring_out(rows[-1], 0.0072, 0.016), ring_out(rows[-1], 0.0068, 0.040),
+                 ring_out(rows[-1], 0.0030, 0.046)]
+    cuff = dome_part("Cuff", cuff_rows, "cuff", 0.004)
+    ob = gk.join([dome, cuff], "Beanie")
+    gk.rigid(ob, {"head": 1.0})
+
+    def knit(P, c, h, ribs):
+        az = az_np(P)
+        rib = np.sin(az * ribs)
+        h += 0.0006 * rib
+        c = gk.mix(c, c * 0.68, gk.smooth(-0.1, -0.8, rib) * 0.55)
+        loop = np.sin(P[:, 2] * 2600.0 + np.abs(np.sin(az * ribs * 0.5)) * 2.6)
+        h += 0.00022 * loop
+        c = c * (0.93 + 0.07 * loop)[:, None]
+        if heather:
+            c = c * (0.80 + 0.42 * gk.fbm(P, 420.0, seed + 5, 2))[:, None]
+            c = gk.mix(c, np.array((0.42, 0.42, 0.42), np.float32), gk.smooth(0.70, 0.80, gk.fbm(P, 800.0, seed + 9, 1)) * 0.22)
+        return c, h
+
+    def knit_extra(P, N, A, B, U, c, rough, metal, h):
+        c, h = knit(P, c, h, 70.0)
+        rel = P - HC
+        az = az_np(P)
+        top = gk.smooth(0.088, 0.105, rel[:, 2])
+        dmin = np.full(len(P), 9.0, np.float32)
+        for k in range(4):
+            dmin = np.minimum(dmin, np.abs(((az - (k + 0.5) * math.pi / 2 + math.pi) % math.tau) - math.pi))
+        crease = gk.smooth(0.06, 0.0, dmin) * top
+        c = gk.mix(c, c * 0.6, crease * 0.6)
+        h -= 0.0005 * crease
+        return c, rough, metal, h
+
+    def cuff_extra(P, N, A, B, U, c, rough, metal, h):
+        c, h = knit(P, c, h, 90.0)
+        v = U[:, 1]
+        fold = gk.smooth(0.12, 0.0, np.minimum(v, 1.0 - v))
+        c = gk.mix(c, c * 0.7, fold * 0.5)
+        return c, rough, metal, h
+    spec = {"knit": dict(kind="knit", color=color, rough=0.95, wear=0.35, dirt=0.2, extra=knit_extra),
+            "cuff": dict(kind="knit", color=color, rough=0.95, wear=0.45, dirt=0.2, extra=cuff_extra)}
+    return ob, spec, dict(size=512)
+
+
+@item("cos_beanie_red", "head", "Red Beanie")
+def build_cos_beanie_red(arm, body, W, refs):
+    return cos_beanie(refs, (0.36, 0.030, 0.034), seed=11)
+
+
+@item("cos_beanie_olive", "head", "Olive Beanie")
+def build_cos_beanie_olive(arm, body, W, refs):
+    return cos_beanie(refs, (0.125, 0.135, 0.068), seed=12)
+
+
+@item("cos_beanie_grey", "head", "Grey Beanie")
+def build_cos_beanie_grey(arm, body, W, refs):
+    return cos_beanie(refs, (0.150, 0.150, 0.155), heather=True, seed=13)
+
+
+# ---------------------------------------------------------------- white hard hat
+
+@item("cos_hardhat_white", "head", "White Hard Hat")
+def build_cos_hardhat_white(arm, body, W, refs):
+    """The 0.78 hard hat's shell and brim in white, with the suspension inside it: a headband and four straps."""
+    band = lambda a: 1.724 - 0.012 * (1 - math.cos(a)) / 2
+    tr, rows, azs, phib, r = head_rows(refs, band, n_t=10, clear_top=0.036, clear_band=0.026)
+    shell = dome_part("HatShell", rows, "shell", 0.0045)
+    brim_rows = []
+    for t in (0.0, 0.35, 0.7, 1.0):
+        row = []
+        for j, p in enumerate(rows[-1]):
+            a = azs[j]
+            ext = (0.008 + 0.046 * max(0.0, math.cos(a)) ** 1.6 + 0.024 * max(0.0, -math.cos(a)) ** 2) * t
+            row.append(p + horiz(p) * ext + Vector((0, 0, -0.010 * t * t - 0.002 * t)))
+        brim_rows.append(row)
+    brim = gk.grid("Brim", brim_rows, True, "shell")
+    gk.face_out(brim, outward=lambda c: Vector((0, 0, 1)))
+    gk.solidify(brim, 0.004, offset=0.0)
+    ridge = gk.tube("Ridge", meridian(rows, len(azs), 0.004, 3), 0.010, "shell", ring=8, flat=0.45,
+                    up=lambda q: q - HEAD_C)
+    parts = [shell, brim, ridge]
+    st = gk.union_tree([("s", *gk.mesh_arrays(shell)[:2])])
+    for s in (-1.0, 1.0):
+        ok = []
+        for p in meridian(rows, len(azs), 0.0, 4):
+            q = Vector((p.x + 0.032 * s, p.y, p.z))
+            d = (q - HEAD_C).normalized()
+            hit = gk.hull_hit(st, HEAD_C + d * 0.3, -d, 0.4)
+            if hit is not None:
+                ok.append(hit + d * 0.003)
+        if len(ok) > 3:
+            parts.append(gk.tube("Rib", ok, 0.0055, "shell", ring=6, flat=0.5, up=lambda q: q - HEAD_C))
+    n_a = len(azs)
+    hb0 = [p - (p - HEAD_C).normalized() * 0.0232 for p in rows[-1]]
+    hb1 = [rows[-1][j].lerp(rows[-2][j], 0.5) for j in range(n_a)]
+    hb1 = [p - (p - HEAD_C).normalized() * 0.0240 for p in hb1]
+    harness = gk.grid("Harness", [hb1, hb0], True, "harness")
+    gk.face_out(harness, centre=HEAD_C)
+    gk.solidify(harness, 0.0015)
+    parts.append(harness)
+    for a_s in (0.8, -0.8, 2.35, -2.35):
+        j = min(range(n_a), key=lambda q: abs(((azs[q] - a_s + math.pi) % math.tau) - math.pi))
+        p0 = hb1[j] + (hb1[j] - HEAD_C).normalized() * 0.0005
+        p2 = rows[4][j] - (rows[4][j] - HEAD_C).normalized() * 0.0068
+        p1 = p0.lerp(p2, 0.5) - (p0.lerp(p2, 0.5) - HEAD_C).normalized() * 0.003
+        parts.append(gk.tube("Strap", [p0, p1, p2], 0.0060, "harness", ring=6, flat=0.22, up=lambda q: q - HEAD_C))
+    ob = gk.join(parts, "HardHat")
+    gk.rigid(ob, {"head": 1.0})
+
+    def shell_extra(P, N, A, B, U, c, rough, metal, h):
+        c = plate_rim(P, B, c, 0.2)
+        scuff = gk.smooth(0.58, 0.82, gk.fbm(P, 22.0, 4, 7))
+        c = gk.mix(c, c * 0.84, scuff * 0.45)
+        streak = gk.smooth(0.55, 0.75, gk.fbm(P * np.array((1.0, 1.0, 0.25), np.float32), 30.0, 5, 9))
+        c = gk.mix(c, gk.GRIME * 3.0, streak * 0.10)
+        return c, rough, metal, h
+    spec = {"shell": dict(kind="hardshell", color=(0.78, 0.78, 0.75), rough=0.32, wear=0.35, dirt=0.4,
+                          extra=shell_extra),
+            "harness": dict(kind="plastic", color=(0.050, 0.050, 0.055), rough=0.55, wear=0.3, dirt=0.3)}
+    return ob, spec, dict(size=512)
+
+
+# ---------------------------------------------------------------- bucket hats
+
+def woodland(P, c, base, seed):
+    """Woodland camouflage: leafy blobs of green, brown and black over the khaki, a little wider than tall."""
+    q = P * np.array((1.0, 1.0, 1.5), np.float32)
+    out = c
+    for k, (col, lo) in enumerate((((0.105, 0.125, 0.060), 0.50), ((0.175, 0.105, 0.050), 0.56),
+                                   ((0.020, 0.020, 0.018), 0.62))):
+        m = gk.smooth(lo, lo + 0.025, gk.fbm(q, 17.0 + 4 * k, seed + 7 * k, 4))
+        out = gk.mix(out, tint_like(c, base, col), m)
+    return out
+
+
+def cos_bucket(refs, color, camo=False, seed=0):
+    """A cotton bucket hat: a roomy crown (flat top, near-upright walls) on a band that rides over the ears, a sloping
+    brim stitched round and round, brass eyelets on the sides, a band inside."""
+    tr = head_tree(refs)
+    n_a = 40
+    azs = [k / n_a * math.tau for k in range(n_a)]
+    band = lambda a: 1.722 - 0.030 * (1 - math.cos(a)) / 2 + 0.008 * math.sin(a) ** 2
+    dirs = [Vector((math.sin(a), -math.cos(a), 0.0)) for a in azs]
+    hull_r, hull_r2 = [], []
+    for a, d in zip(azs, dirs):
+        for z, out in ((band(a), hull_r), (band(a) + 0.017, hull_r2)):
+            o = Vector((HEAD_C.x, HEAD_C.y, z))
+            hit = gk.hull_hit(tr, o + d * 0.4, -d, 0.6)
+            out.append((hit - o).length if hit is not None else 0.085)
+    rad = ring_smooth([v + 0.0085 for v in hull_r], 6)
+    base = [Vector((HEAD_C.x, HEAD_C.y, band(a))) + d * float(rr) for a, d, rr in zip(azs, dirs, rad)]
+    cen = sum(base, Vector()) / n_a
+    z_top = 1.818
+    prof = [(0.02, z_top + 0.004), (0.30, z_top + 0.0037), (0.55, z_top + 0.0028), (0.76, z_top + 0.0017),
+            (0.92, z_top + 0.0007), (1.0, z_top - 0.0012)]
+    rows = []
+    for q, z in prof:
+        rows.append([Vector((cen.x + (p.x - cen.x) * 0.84 * q, cen.y + (p.y - cen.y) * 0.84 * q, z)) for p in base])
+    for s in (0.07, 0.22, 0.42, 0.62, 0.82, 1.0):
+        row = []
+        for p in base:
+            hd = Vector((p.x - cen.x, p.y - cen.y, 0.0))
+            rho = hd.length
+            hd.normalize()
+            rr = rho * (0.852 + 0.148 * s) + 0.003 * math.sin(math.pi * s)
+            row.append(Vector((cen.x, cen.y, 0.0)) + hd * rr + Vector((0, 0, z_top - 0.005 + (p.z - z_top + 0.005) * s)))
+        rows.append(row)
+    for row in rows:
+        for k, p in enumerate(row):
+            d = (p - HEAD_C).normalized()
+            hit = gk.hull_hit(tr, HEAD_C + d * 0.4, -d, 0.6)
+            need = (hit - HEAD_C).length + 0.006 if hit is not None else 0.0
+            if (p - HEAD_C).length < need:
+                row[k] = HEAD_C + d * need
+    crown = gk.grid("Crown", rows, True, "crown")
+    gk.face_out(crown, centre=Vector((cen.x, cen.y, 1.70)))
+    gk.solidify(crown, 0.0025)
+    ts = (0.0, 0.18, 0.36, 0.54, 0.72, 0.88, 1.0)
+    brows = []
+    for t in ts:
+        row = []
+        for p in base:
+            hd = Vector((p.x - cen.x, p.y - cen.y, 0.0)).normalized()
+            row.append(p + hd * (0.056 * t - 0.0018) + Vector((0, 0, -(0.021 * t ** 1.5 + 0.0015 * t) - 0.0008)))
+        brows.append(row)
+    brim = gk.grid("Brim", brows, True, "brim")
+    gk.face_out(brim, outward=lambda c: Vector((0, 0, 1)))
+    gk.solidify(brim, 0.0030, offset=0.0)
+    seam = [p - Vector((p.x - cen.x, p.y - cen.y, 0.0)).normalized() * 0.0022 + Vector((0, 0, -0.0015)) for p in base]
+    r1 = ring_smooth([v + 0.0013 for v in hull_r], 3)
+    r2 = ring_smooth([v + 0.0013 for v in hull_r2], 3)
+    in1 = [Vector((HEAD_C.x, HEAD_C.y, band(a) + 0.003)) + d * float(rr) for a, d, rr in zip(azs, dirs, r1)]
+    in2 = [Vector((HEAD_C.x, HEAD_C.y, band(a) + 0.017)) + d * float(rr) for a, d, rr in zip(azs, dirs, r2)]
+    sweat = gk.grid("Sweatband", [in2, in1, seam], True, "band")
+    gk.face_out(sweat, centre=Vector((cen.x, cen.y, 1.70)))
+    gk.solidify(sweat, 0.0008)
+    parts = [crown, brim, sweat]
+    for s in (-1.0, 1.0):
+        for off in (-0.24, 0.24):
+            a = s * math.pi / 2 + off
+            j = int(round((a % math.tau) / math.tau * n_a)) % n_a
+            p = base[j]
+            hd = Vector((p.x - cen.x, p.y - cen.y, 0.0))
+            rho = hd.length
+            hd.normalize()
+            sv = 0.50
+            c = Vector((cen.x, cen.y, 0.0)) + hd * (rho * (0.852 + 0.148 * sv) + 0.003 * math.sin(math.pi * sv) + 0.0006)
+            c.z = z_top - 0.005 + (p.z - z_top + 0.005) * sv
+            parts.append(torus("Eyelet", c, hd, 0.0022, 0.0008, "metal", n=12))
+    ob = gk.join(parts, "BucketHat")
+    gk.rigid(ob, {"head": 1.0})
+    eyes = []
+    for s in (-1.0, 1.0):
+        for off in (-0.24, 0.24):
+            a = s * math.pi / 2 + off
+            j = int(round((a % math.tau) / math.tau * n_a)) % n_a
+            p = base[j]
+            hd = Vector((p.x - cen.x, p.y - cen.y, 0.0))
+            rho = hd.length
+            hd.normalize()
+            q = Vector((cen.x, cen.y, 0.0)) + hd * (rho * (0.852 + 0.148 * 0.5) + 0.003)
+            q.z = z_top - 0.005 + (p.z - z_top + 0.005) * 0.5
+            eyes.append(q[:])
+    eyes = np.array(eyes, np.float32)
+    rho_tab = np.array([Vector((p.x - cen.x, p.y - cen.y, 0)).length for p in base], np.float32)
+    az_tab = np.array(azs, np.float32)
+    bz_tab = np.array([band(a) for a in azs], np.float32)
+    cen_np = np.array((cen.x, cen.y), np.float32)
+    base_col = np.asarray(color, np.float32)
+
+    def look(P, c):
+        return woodland(P, c, base_col, seed) if camo else c
+
+    def crown_extra(P, N, A, B, U, c, rough, metal, h):
+        c = look(P, c)
+        rel = P[:, :2] - cen_np
+        az = np.arctan2(rel[:, 0], -rel[:, 1]) % math.tau
+        rb = np.interp(az, az_tab, rho_tab, period=math.tau)
+        bz = np.interp(az, az_tab, bz_tab, period=math.tau)
+        rho = np.hypot(rel[:, 0], rel[:, 1])
+        dash = (np.sin(az * 330.0) > -0.25).astype(np.float32)
+        st = np.zeros(len(P), np.float32)
+        topz = (P[:, 2] > z_top - 0.0005).astype(np.float32)
+        for k in (0.79, 0.745):
+            st = np.maximum(st, gk.smooth(0.0007, 0.0002, np.abs(rho - rb * k)) * topz)
+        for dz in (0.006, 0.0105):
+            st = np.maximum(st, gk.smooth(0.0007, 0.0002, np.abs(P[:, 2] - bz - dz)))
+        st *= dash
+        c = gk.mix(c, c * 0.6, st * 0.7)
+        h -= 0.0001 * st
+        edge = gk.smooth(0.004, 0.0, np.abs(P[:, 2] - (z_top - 0.0015))) * gk.smooth(0.80, 0.84, rho / np.maximum(rb, 1e-3))
+        c = gk.mix(c, c * 0.7, edge * 0.5)
+        h -= 0.0003 * edge
+        for e in eyes:
+            d = np.linalg.norm(P - e, axis=1)
+            c = gk.mix(c, np.array((0.015, 0.014, 0.012), np.float32), gk.smooth(0.0016, 0.0011, d))
+        return c, rough, metal, h
+
+    def brim_extra(P, N, A, B, U, c, rough, metal, h):
+        c = look(P, c)
+        t = np.interp(6.0 * (1.0 - U[:, 1]), np.arange(7, dtype=np.float32), np.asarray(ts, np.float32))
+        dash = (np.sin(U[:, 0] * math.tau * 300.0) > -0.25).astype(np.float32)
+        st = np.zeros(len(P), np.float32)
+        for k in range(7):
+            st = np.maximum(st, gk.smooth(0.010, 0.0035, np.abs(t - (0.14 + 0.13 * k))))
+        st *= dash
+        c = gk.mix(c, c * 0.58, st * 0.75)
+        h -= 0.00012 * st
+        h += 0.00025 * np.cos((t - 0.075) / 0.13 * math.tau)
+        c = gk.mix(c, c * 0.75, gk.smooth(-0.2, -0.6, N[:, 2]) * 0.4)
+        c = gk.mix(c, c * 1.35 + 0.015, gk.smooth(0.04, 0.0, 1.0 - t) * 0.4)
+        return c, rough, metal, h
+    spec = {"crown": dict(kind="canvas", color=color, rough=0.9, wear=0.4, dirt=0.2, wrinkle=0.8, extra=crown_extra),
+            "brim": dict(kind="canvas", color=color, rough=0.9, wear=0.5, dirt=0.2, wrinkle=0.6, extra=brim_extra),
+            "band": dict(kind="cloth", color=tuple(0.55 * v for v in color), rough=0.92, wear=0.2, dirt=0.2),
+            "metal": dict(kind="metal", color=(0.52, 0.42, 0.22), rough=0.35, metal=1.0, rust=0.05)}
+    return ob, spec, dict(size=1024, nrm_size=512)
+
+
+@item("cos_bucket_hat", "head", "Bucket Hat")
+def build_cos_bucket_hat(arm, body, W, refs):
+    return cos_bucket(refs, (0.34, 0.27, 0.16), seed=21)
+
+
+@item("cos_bucket_hat_camo", "head", "Camo Bucket Hat")
+def build_cos_bucket_hat_camo(arm, body, W, refs):
+    return cos_bucket(refs, (0.31, 0.28, 0.18), camo=True, seed=22)
+
+
+# ---------------------------------------------------------------- headlamp
+
+@item("cos_headlamp", "head", "Headlamp", hides_hair=False)
+def build_cos_headlamp(arm, body, W, refs):
+    """An elastic strap round the head above the ears (on the hair) with a lamp on a tilting bracket at the forehead
+    and a slider at the back."""
+    tr = noear_tree(refs)
+    n = 48
+    azs = [k / n * math.tau for k in range(n)]
+    zc = lambda a: 1.729 - 0.037 * (1 - math.cos(a)) / 2 + 0.011 * math.sin(a) ** 2
+    hw = 0.0115
+    dirs = [Vector((math.sin(a), -math.cos(a), 0.0)) for a in azs]
+    R = np.zeros((3, n))
+    for i, dz in enumerate((-hw, 0.0, hw)):
+        for j, (a, d) in enumerate(zip(azs, dirs)):
+            o = Vector((HEAD_C.x, HEAD_C.y, zc(a) + dz))
+            p = scalp_point(tr, o + d * 0.3, -d, 0.0028, 0.011)
+            R[i, j] = (p - o).length if p is not None else 0.09
+    mean = R.mean(axis=0)
+    for i in range(3):
+        R[i] = ring_smooth(np.maximum(R[i], mean - 0.002), 6)
+    srows = [[Vector((HEAD_C.x, HEAD_C.y, zc(a) + dz)) + d * float(R[i, j]) for j, (a, d) in enumerate(zip(azs, dirs))]
+             for i, dz in enumerate((-hw, 0.0, hw))]
+    strap = gk.grid("Strap", srows, True, "strap")
+    gk.face_out(strap, centre=HEAD_C)
+    gk.solidify(strap, 0.0016)
+    S = srows[1][0]
+    up_v = (srows[2][0] - srows[0][0]).normalized()
+    side_v = (srows[1][1] - srows[1][-1]).normalized()
+    nrm = side_v.cross(up_v).normalized()
+    if nrm.y > 0:
+        nrm = -nrm
+    F = gk.frame_from(nrm, up_v)
+    fx, fy = F.col[0].to_3d(), F.col[1].to_3d()
+    t = 0.17
+    n2 = (nrm * math.cos(t) - fy * math.sin(t)).normalized()
+    F2 = gk.frame_from(n2, fy * math.cos(t) + nrm * math.sin(t))
+    gx, gy = F2.col[0].to_3d(), F2.col[1].to_3d()
+    parts = [strap, gk.box("Bracket", S + nrm * 0.0026, (0.052, 0.030, 0.0030), "bracket", rot=F, bevel_w=0.0012)]
+    for s in (-1.0, 1.0):
+        parts.append(gk.cylinder("Knuckle", S + nrm * 0.0062 + fx * (0.0225 * s), fx, 0.0045, 0.006, "bracket", seg=12))
+    H = S + nrm * 0.0050 + n2 * 0.0115
+    parts.append(gk.box("Housing", H, (0.042, 0.030, 0.021), "housing", rot=F2, bevel_w=0.0045, seg=2))
+    parts.append(gk.cylinder("Bezel", H + n2 * 0.0108, n2, 0.0108, 0.0030, "housing", seg=24))
+    parts.append(gk.cylinder("Reflector", H + n2 * 0.0126, n2, 0.0088, 0.0008, "lens", seg=24))
+    parts.append(gk.cylinder("Cover", H + n2 * 0.0133, n2, 0.0091, 0.0006, "visor", seg=24))
+    parts.append(gk.cylinder("Led", H + n2 * 0.0107 + gx * 0.0158 - gy * 0.0058, n2, 0.0028, 0.0020, "red", seg=10))
+    parts.append(gk.cylinder("Button", H + gy * 0.0154, gy, 0.0050, 0.0030, "button", seg=14))
+    jb = n // 2
+    Sb = srows[1][jb]
+    nb = (Sb - Vector((HEAD_C.x, HEAD_C.y, Sb.z))).normalized()
+    parts.append(gk.box("Slider", Sb + nb * 0.0022, (0.026, 0.028, 0.0034), "bracket",
+                        rot=gk.frame_from(nb, (0, 0, 1)), bevel_w=0.0010))
+    ob = gk.join(parts, "Headlamp")
+    gk.rigid(ob, {"head": 1.0})
+
+    def strap_extra(P, N, A, B, U, c, rough, metal, h):
+        v = U[:, 1]
+        az = az_np(P)
+        stripe = np.maximum(gk.smooth(0.07, 0.035, np.abs(v - 0.22)), gk.smooth(0.07, 0.035, np.abs(v - 0.78)))
+        c = gk.mix(c, np.array((0.30, 0.30, 0.31), np.float32), stripe * 0.8)
+        rough = rough - 0.35 * stripe
+        weave = np.sin(az * 600.0) * np.sin(P[:, 2] * 3000.0)
+        h += 0.00008 * weave
+        c = gk.mix(c, c * 0.6, gk.smooth(0.06, 0.0, np.minimum(v, 1 - v)) * 0.6)
+        return c, rough, metal, h
+
+    def lens_extra(P, N, A, B, U, c, rough, metal, h):
+        d = np.linalg.norm(P - np.asarray(H + n2 * 0.0126, np.float32), axis=1)
+        h += 0.00015 * np.sin(d * 2600.0)
+        c = gk.mix(c, c * 0.6, gk.smooth(0.0025, 0.0, d) * 0.5)
+        return c, rough, metal, h
+    spec = {"strap": dict(kind="webbing", color=(0.045, 0.045, 0.050), rough=0.85, wear=0.3, dirt=0.2, extra=strap_extra),
+            "bracket": dict(kind="plastic", color=(0.022, 0.022, 0.025), rough=0.5, wear=0.3, dirt=0.2),
+            "housing": dict(kind="plastic", color=(0.040, 0.041, 0.046), rough=0.42, wear=0.35, dirt=0.2),
+            "lens": dict(kind="metal", color=(0.80, 0.80, 0.78), rough=0.12, metal=1.0, rust=0.0, extra=lens_extra),
+            "red": dict(kind="plastic", color=(0.45, 0.02, 0.02), rough=0.3, wear=0.1, dirt=0.1),
+            "button": dict(kind="rubber", color=(0.50, 0.13, 0.03), rough=0.6),
+            "visor": dict(color=(0.92, 0.93, 0.95), alpha=0.22)}
+    return ob, spec, dict(size=512)
+
+
+# ---------------------------------------------------------------- bandanas
+
+def _hash2(i, j, seed):
+    h = np.sin(i * 127.1 + j * 311.7 + seed * 74.7) * 43758.5453
+    return h - np.floor(h)
+
+
+def bandana_print(P, c, ink, ink2, seed, hem=None, a_max=9.0):
+    """A bandana print: paisley teardrops with an inner line and an eye, small flowers between, a border of a line and
+    dots along the hem."""
+    az = az_np(P)
+    s = az * 0.105
+    t = P[:, 2].astype(np.float64)
+    cell = 0.024
+    rh = cell * 0.866
+    row = np.floor(t / rh)
+    s2 = s + (row % 2) * cell * 0.5
+    col = np.floor(s2 / cell)
+    ls = s2 - (col + 0.5) * cell
+    lt = t - (row + 0.5) * rh
+    hs = _hash2(row, col, seed)
+    ang = hs * math.tau
+    ca, sa = np.cos(ang), np.sin(ang)
+    u = ls * ca + lt * sa
+    v = -ls * sa + lt * ca
+    Rr = 0.0068
+    w = np.clip(0.30 + 0.70 * (Rr - u) / (2 * Rr), 0.18, 1.0)
+    vv = v - 0.55 * np.maximum(u, 0.0) ** 2 / Rr
+    f = np.sqrt(u ** 2 + (vv / w) ** 2) - Rr
+    pais = (hs < 0.62).astype(np.float32)
+    field = np.ones(len(P), np.float32)
+    hemband = np.zeros(len(P), np.float32)
+    if hem is not None:
+        d = P[:, 2] - hem(az)
+        on = ((d > -0.004) & (np.abs(az) < a_max)).astype(np.float32)
+        hemband = on * (d < 0.0135)
+        field = 1.0 - hemband
+    outline = gk.smooth(0.0011, 0.0004, np.abs(f)) * pais * field
+    inner = gk.smooth(0.0008, 0.0003, np.abs(f + 0.0026)) * pais * field
+    eye = gk.smooth(0.0013, 0.0008, np.hypot(u + 0.0015, vv)) * pais * field
+    rr = np.hypot(ls, lt)
+    ph = np.arctan2(lt, ls)
+    petal = 0.0042 * (0.55 + 0.45 * np.abs(np.cos(2.5 * ph + hs * 6)))
+    flower = gk.smooth(0.0004, -0.0002, rr - petal) * (1 - pais) * field
+    fcentre = gk.smooth(0.0012, 0.0008, rr) * (1 - pais) * field
+    corner = np.hypot(np.abs(ls) - cell * 0.5, np.abs(lt) - rh * 0.5)
+    dots = gk.smooth(0.0011, 0.0007, corner) * field
+    out = gk.mix(c, np.asarray(ink, np.float32), np.clip(outline + flower + dots, 0, 1))
+    out = gk.mix(out, np.asarray(ink2, np.float32), np.clip(inner + fcentre + eye, 0, 1))
+    if hem is not None:
+        d = P[:, 2] - hem(az)
+        line = gk.smooth(0.0010, 0.0004, np.abs(d - 0.0105))
+        bd = np.hypot(((s / 0.0065) % 1.0 - 0.5) * 0.0065, d - 0.0050)
+        bdots = gk.smooth(0.0017, 0.0011, bd)
+        out = gk.mix(out, np.asarray(ink, np.float32), np.clip(line + bdots, 0, 1) * hemband)
+    return out
+
+
+def cos_bandana(refs, base_col, ink, ink2, seed):
+    """A bandana folded into a triangle over the nose and mouth: stretched from the nose to the cheeks, hanging below
+    the chin, its ends tied under the ears and knotted at the back of the head with the two tails hanging down."""
+    tr = head_tree(refs)
+    A = 1.62
+    n_c, n_r = 31, 17
+    z_top = lambda a: 1.668 - 0.036 * (abs(a) / A) ** 1.3
+    z_bot = lambda a: 1.525 + 0.087 * (abs(a) / A) ** 1.15 + 0.0015 * math.sin(a * 5.0)
+    cols = [-A + 2 * A * k / (n_c - 1) for k in range(n_c)]
+    R = np.zeros((n_r, n_c))
+    Z = np.zeros((n_r, n_c))
+    for j, a in enumerate(cols):
+        d = Vector((math.sin(a), -math.cos(a), 0.0))
+        prev = 0.08
+        for i in range(n_r):
+            z = z_top(a) + (z_bot(a) - z_top(a)) * i / (n_r - 1)
+            o = Vector((HEAD_C.x, HEAD_C.y, z))
+            hit = gk.hull_hit(tr, o + d * 0.4, -d, 0.6)
+            r = (hit - o).length if hit is not None else prev
+            prev = r
+            R[i, j] = r + 0.0035
+            Z[i, j] = z
+        for i in range(1, n_r):
+            R[i, j] = max(R[i, j], R[i - 1, j] - 0.45 * (Z[i - 1, j] - Z[i, j]))
+    dirs = [Vector((math.sin(a), -math.cos(a), 0.0)) for a in cols]
+    for i in range(n_r):
+        orgs = [Vector((HEAD_C.x, HEAD_C.y, Z[i, j])) for j in range(n_c)]
+        R[i] = envelope(R[i], orgs, dirs)
+    for j, a in enumerate(cols):
+        for i in range(n_r):
+            w = min(1.0, max(0.0, (1.588 - Z[i, j]) / 0.05))
+            R[i, j] += 0.0026 * (0.5 + 0.5 * math.sin(a * 11.0 + 0.7)) * w * (1 - (abs(a) / A) ** 2)
+    rows = [[Vector((HEAD_C.x, HEAD_C.y, Z[i, j])) + dirs[j] * float(R[i, j]) for j in range(n_c)] for i in range(n_r)]
+    panel = gk.grid("Panel", rows, False, "cloth")
+    gk.face_out(panel, centre=HEAD_C)
+    gk.solidify(panel, 0.0022)
+    parts = [panel]
+    roll = [p + horiz(p) * 0.0004 + Vector((0, 0, 0.0006)) for p in rows[0]]
+    parts.append(gk.tube("Fold", roll, 0.0019, "cloth", ring=6, flat=0.8, up=lambda q: horiz(q)))
+    for s in (-1.0, 1.0):
+        pts, rad = [], []
+        for k in range(13):
+            f = k / 12
+            a = s * (1.46 + (math.pi - 0.09 - 1.46) * f)
+            z = 1.6205 + (1.6335 - 1.6205) * f
+            d = Vector((math.sin(a), -math.cos(a), 0.0))
+            o = Vector((HEAD_C.x, HEAD_C.y, z))
+            p = scalp_point(tr, o + d * 0.3, -d, 0.0034, 0.009)
+            pts.append(p if p is not None else o + d * 0.07)
+            rad.append(0.0108 - 0.0024 * f)
+        rr = ring_smooth([(p - Vector((HEAD_C.x, HEAD_C.y, p.z))).length for p in pts], 3, closed=False)
+        pts = [Vector((HEAD_C.x, HEAD_C.y, p.z)) + horiz(p) * float(r) for p, r in zip(pts, rr)]
+        parts.append(gk.tube("Tie", pts, rad, "cloth", ring=8, flat=0.22, up=lambda q: horiz(q)))
+    ob_ = Vector((HEAD_C.x, HEAD_C.y, 1.6335))
+    kp = scalp_point(tr, ob_ + Vector((0, 0.3, 0)), Vector((0, -1, 0)), 0.0034, 0.009)
+    if kp is None:
+        kp = ob_ + Vector((0, 0.07, 0))
+    K = kp + Vector((0, 0.0072, 0.0))
+    parts.append(blob("Knot", K, ((1, 0, 0), (0, 0, 1), (0, 1, 0)), (0.0150, 0.0112, 0.0085), "cloth", lump=0.12, seed=1.3))
+    for (x0, x1, z1, wr) in ((-0.004, -0.021, 1.577, 0.0115), (0.005, 0.014, 1.588, 0.0105)):
+        tp, tr_rad = [], []
+        for k in range(6):
+            f = k / 5
+            x = x0 + (x1 - x0) * f
+            z = K.z - 0.006 + (z1 - K.z + 0.006) * f
+            p = scalp_point(tr, Vector((x, 0.3, z)), Vector((0, -1, 0)), 0.0042, 0.009)
+            p = p if p is not None else Vector((x, 0.06, z))
+            if k == 0:
+                p = Vector((x, max(p.y, K.y - 0.002), z))
+            tp.append(p)
+            tr_rad.append(wr * (1.0 - 0.72 * f ** 1.4))
+        parts.append(gk.tube("Tail", tp, tr_rad, "cloth", ring=8, flat=0.16, up=lambda q: Vector((0, 1, 0))))
+    ob = gk.join(parts, "Bandana")
+    gk.rigid(ob, {"head": 1.0})
+
+    def cloth_extra(P, N, A_, B, U, c, rough, metal, h):
+        c = bandana_print(P, c, ink, ink2, seed, hem=lambda aa: 1.525 + 0.087 * (np.minimum(np.abs(aa), A) / A) ** 1.15 + 0.0015 * np.sin(aa * 5.0), a_max=A)
+        crease = gk.fbm(P * np.array((1.0, 1.0, 5.0), np.float32), 26.0, seed + 3, 3)
+        h += 0.0007 * (crease - 0.5)
+        c = c * (0.92 + 0.16 * crease)[:, None]
+        return c, rough, metal, h
+    spec = {"cloth": dict(kind="cloth", color=base_col, rough=0.88, wear=0.35, dirt=0.12, wrinkle=1.2, extra=cloth_extra)}
+    return ob, spec, dict(size=1024, nrm_size=512)
+
+
+@item("cos_bandana_red", "face", "Red Bandana", hides_hair=False)
+def build_cos_bandana_red(arm, body, W, refs):
+    return cos_bandana(refs, (0.42, 0.016, 0.018), (0.78, 0.76, 0.70), (0.015, 0.012, 0.012), 31)
+
+
+@item("cos_bandana_black", "face", "Black Bandana", hides_hair=False)
+def build_cos_bandana_black(arm, body, W, refs):
+    return cos_bandana(refs, (0.030, 0.030, 0.034), (0.72, 0.71, 0.68), (0.30, 0.30, 0.30), 32)
+
+
+# ---------------------------------------------------------------- surgical mask
+
+@item("cos_surgical_mask", "face", "Surgical Mask", hides_hair=False)
+def build_cos_surgical_mask(arm, body, W, refs):
+    """A pleated light blue mask from the bridge of the nose to under the chin, pulled taut by elastic loops over the
+    ears; the nose wire keeps its top edge on the nose."""
+    trs = body_head_trees(refs)
+    ntr = noear_tree(refs)
+    A = 1.05
+    n_c, n_r = 27, 58
+    O = Vector((HEAD_C.x, HEAD_C.y, 1.640))
+    th_top = lambda a: 0.31 - 0.13 * (abs(a) / A) ** 2
+    th_bot = lambda a: -0.98 + 0.36 * (abs(a) / A) ** 2
+    cols = [-A + 2 * A * k / (n_c - 1) for k in range(n_c)]
+    R = np.zeros((n_r, n_c))
+    D = [[None] * n_c for _ in range(n_r)]
+    TH = np.zeros((n_r, n_c))
+    for j, a in enumerate(cols):
+        for i in range(n_r):
+            th = th_top(a) + (th_bot(a) - th_top(a)) * i / (n_r - 1)
+            d = Vector((math.sin(a) * math.cos(th), -math.cos(a) * math.cos(th), math.sin(th)))
+            r = inside_out(trs, O, d, 0.3)
+            R[i, j] = (r if r is not None else 0.09) + 0.0028
+            D[i][j] = d
+            TH[i, j] = th
+    for j in range(n_c):
+        R[:, j] = envelope(R[:, j], [O] * n_r, [D[i][j] for i in range(n_r)])
+    for i in range(n_r):
+        env = envelope(R[i], [O] * n_c, D[i])
+        w = min(1.0, max(0.0, (i - 1) / 5.0))
+        R[i] = R[i] + w * (np.asarray(env) - R[i])
+    for i in range(n_r):
+        for j in range(n_c):
+            th = TH[i, j]
+            off = 0.0
+            for thf in (0.02, -0.20, -0.42):
+                x = (th - thf) / 0.09
+                if 0.0 < x <= 1.0:
+                    off = max(off, 0.0019 * (1.0 - x) ** 0.7)
+            edge = min(1.0, (1.0 - abs(cols[j]) / A) / 0.05)
+            R[i, j] += off * edge
+    rows = [[O + D[i][j] * float(R[i, j]) for j in range(n_c)] for i in range(n_r)]
+    mask = gk.grid("Mask", rows, False, "mask")
+    gk.face_out(mask, centre=O)
+    gk.solidify(mask, 0.0010)
+    parts = [mask]
+    for s, je in ((1.0, n_c - 1), (-1.0, 0)):
+        tc = rows[3][je] + (rows[3][je] - O).normalized() * 0.0008
+        bc = rows[n_r - 4][je] + (rows[n_r - 4][je] - O).normalized() * 0.0008
+
+        def side(y, z):
+            p = scalp_point(ntr, Vector((0.4 * s, y, z)), Vector((-s, 0, 0)), 0.0017, 0.004)
+            return p if p is not None else Vector((0.077 * s, y, z))
+        ctrl = [tc, side(-0.058, 1.684), side(-0.041, 1.6995), side(-0.026, 1.7040), side(-0.012, 1.7040),
+                side(0.000, 1.6955), side(0.0065, 1.6805), side(0.0065, 1.6625), side(0.0, 1.6460),
+                side(-0.014, 1.6370), side(-0.034, 1.6280), side(-0.050, 1.6150), bc]
+        pts = [Vector(p) for p in spline([p[:] for p in ctrl], 44, closed=False)]
+        parts.append(gk.tube("Loop", pts, 0.0011, "loop", ring=6))
+    ob = gk.join(parts, "SurgicalMask")
+    gk.rigid(ob, {"head": 1.0})
+
+    def mask_extra(P, N, A_, B, U, c, rough, metal, h):
+        u, v = U[:, 0], U[:, 1]
+        bind_s = gk.smooth(0.032, 0.026, np.minimum(u, 1.0 - u))
+        bind_t = gk.smooth(0.030, 0.024, np.minimum(v, 1.0 - v))
+        bind = np.maximum(bind_s, bind_t)
+        c = gk.mix(c, c * 1.12 + 0.02, bind * 0.6)
+        h += 0.00035 * bind
+        dash_s = (np.sin(v * 520.0) > -0.3).astype(np.float32)
+        dash_t = (np.sin(u * 700.0) > -0.3).astype(np.float32)
+        st = np.maximum(gk.smooth(0.004, 0.0015, np.abs(np.minimum(u, 1.0 - u) - 0.022)) * dash_s,
+                        gk.smooth(0.004, 0.0015, np.abs(np.minimum(v, 1.0 - v) - 0.016)) * dash_t)
+        c = gk.mix(c, c * 0.82, st * 0.6)
+        wire = gk.smooth(0.20, 0.12, np.abs(u - 0.5)) * gk.smooth(0.955, 0.975, v)
+        h += 0.0004 * wire
+        fib = gk.fbm(P, 900.0, 41, 2)
+        h += 0.00006 * (fib - 0.5)
+        c = c * (0.97 + 0.06 * fib)[:, None]
+        return c, rough, metal, h
+    spec = {"mask": dict(kind="cloth", color=(0.30, 0.52, 0.70), rough=0.92, wear=0.08, dirt=0.06, wrinkle=0.35,
+                         extra=mask_extra),
+            "loop": dict(kind="cloth", color=(0.78, 0.80, 0.82), rough=0.8, wear=0.05, dirt=0.05)}
+    return ob, spec, dict(size=1024, nrm_size=512)
+
+
+# ---------------------------------------------------------------- glasses
+
+AVIATOR = [(0.0100, 1.7000), (0.0250, 1.7025), (0.0450, 1.7045), (0.0590, 1.7035), (0.0645, 1.6975),
+           (0.0650, 1.6850), (0.0615, 1.6720), (0.0540, 1.6615), (0.0430, 1.6545), (0.0320, 1.6525),
+           (0.0230, 1.6560), (0.0180, 1.6620), (0.0135, 1.6710), (0.0100, 1.6820), (0.0090, 1.6920)]
+RECT = [(0.0085, 1.6990), (0.0300, 1.7005), (0.0520, 1.7000), (0.0585, 1.6965), (0.0590, 1.6860), (0.0575, 1.6705),
+        (0.0520, 1.6665), (0.0300, 1.6655), (0.0210, 1.6668), (0.0160, 1.6710), (0.0115, 1.6790), (0.0090, 1.6900)]
+
+
+def frame_y(x, z, y0, wrap, tilt, z0):
+    """The frame's surface: flat across the nose, wrapping back towards the temples, its foot tipped in a little."""
+    return y0 + wrap * max(0.0, abs(x) - 0.020) ** 2 + tilt * (z0 - z)
+
+
+def lens_rows(outline, s, y0, wrap, tilt, z0, bulge, rings=6, grow=0.0):
+    pts = [(s * p[0], p[1]) for p in outline]
+    cx = sum(p[0] for p in pts) / len(pts)
+    cz = sum(p[1] for p in pts) / len(pts)
+    rows = []
+    for k in range(rings + 1):
+        t = k / rings
+        row = []
+        for (x, z) in pts:
+            if k == rings and grow:
+                dx, dz = x - cx, z - cz
+                L = math.hypot(dx, dz) or 1.0
+                x, z = x + dx / L * grow, z + dz / L * grow
+            xx, zz = cx + (x - cx) * t, cz + (z - cz) * t
+            row.append(Vector((xx, frame_y(xx, zz, y0, wrap, tilt, z0) - bulge * (1 - t * t), zz)))
+        rows.append(row)
+    return rows
+
+
+def temple_path(ntr, s, hinge, z_ear, rad, clear=0.0024, max_hair=0.0055):
+    """The arm of a pair of glasses: straight back from the hinge to over the root of the ear (never inside the head
+    or the survivors' thin hair), then down behind the ear."""
+    def side(y, z):
+        p = scalp_point(ntr, Vector((0.4 * s, y, z)), Vector((-s, 0, 0)), clear + rad, max_hair + rad)
+        return p if p is not None else Vector((0.078 * s, y, z))
+    ear = side(-0.030, z_ear)
+    ctrl = []
+    for k in range(8):
+        f = k / 7
+        q = hinge.lerp(ear, f)
+        hp = side(q.y, q.z)
+        ctrl.append(Vector((s * max(abs(q.x), abs(hp.x)), q.y, q.z)))
+    for (y, dz) in ((-0.016, 0.0005), (-0.004, -0.0035), (0.0040, -0.0140), (0.0085, -0.0270), (0.0095, -0.0400),
+                    (0.0075, -0.0480)):
+        ctrl.append(side(y, z_ear + dz))
+    return [Vector(p) for p in spline([p[:] for p in ctrl], 30, closed=False)]
+
+
+def split_len(pts, tail):
+    L = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        L.append(L[-1] + (b - a).length)
+    cut = L[-1] - tail
+    k = next(i for i, v in enumerate(L) if v >= cut)
+    return pts[:k + 1], pts[max(k - 1, 0):]
+
+
+@item("cos_sunglasses", "face", "Aviator Sunglasses", hides_hair=False)
+def build_cos_sunglasses(arm, body, W, refs):
+    """Aviators: dark teardrop lenses in thin gold wire rims, a double bridge, nose pads on little arms, wire temples
+    over the ears with dark tips behind them."""
+    ntr = noear_tree(refs)
+    y0, wrap, tilt, z0 = -0.1495, 4.8, 0.12, 1.704
+    outline = spline(AVIATOR, 44)
+    parts = []
+    for s in (1.0, -1.0):
+        rows = lens_rows(outline, s, y0, wrap, tilt, z0, 0.0015, rings=4)
+        lens = gk.grid("Lens", rows, True, "visor")
+        merge(lens)
+        gk.face_out(lens, outward=lambda c: Vector((0, -1, 0)))
+        gk.solidify(lens, 0.0012, offset=0.0)
+        parts.append(lens)
+        parts.append(gk.tube("Rim", rows[-1], 0.0009, "metal", ring=6, closed=True, up=lambda q: Vector((0, -1, 0))))
+        pad_c = Vector((s * 0.0099, -0.1405, 1.6768))
+        pa = [Vector((s * 0.0098, frame_y(0.0098, 1.6850, y0, wrap, tilt, z0), 1.6850)),
+              Vector((s * 0.0113, -0.1448, 1.6818)), Vector((s * 0.0106, -0.1418, 1.6786)), pad_c]
+        parts.append(gk.tube("PadArm", pa, 0.00048, "metal", ring=5))
+        n_in = Vector((-s * 0.8, 0.55, 0.0)).normalized()
+        upv = Vector((0, 0.15, 1.0)).normalized()
+        parts.append(blob("Pad", pad_c + n_in * 0.0006, (n_in.cross(upv), upv, n_in), (0.0032, 0.0052, 0.0011), "pad",
+                          n_u=10, n_v=6))
+        hx = 0.0652
+        hy = frame_y(hx, 1.6985, y0, wrap, tilt, z0)
+        parts.append(gk.box("Hinge", Vector((s * hx, hy + 0.0022, 1.6985)), (0.0030, 0.0050, 0.0042), "metal",
+                            bevel_w=0.0006))
+        path = temple_path(ntr, s, Vector((s * (hx + 0.0012), hy + 0.0045, 1.6990)), 1.7025, 0.0010)
+        arm_pts, tip_pts = split_len(path, 0.034)
+        parts.append(gk.tube("Temple", arm_pts, 0.0010, "metal", ring=6, flat=0.75, up=lambda q: Vector((s, 0, 0))))
+        parts.append(gk.tube("Tip", tip_pts, [0.0012] + [0.0016] * (len(tip_pts) - 2) + [0.0013], "tips", ring=8,
+                             flat=0.7, up=lambda q: Vector((s, 0, 0))))
+    bar = spline([(-0.026, 1.7037), (-0.012, 1.7049), (0.0, 1.7052), (0.012, 1.7049), (0.026, 1.7037)], 13, closed=False)
+    parts.append(gk.tube("BrowBar", [Vector((p[0], frame_y(p[0], p[1], y0, wrap, tilt, z0) - 0.0009, p[1])) for p in bar],
+                         0.0010, "metal", ring=6))
+    br = spline([(-0.0094, 1.6925), (-0.0050, 1.6950), (0.0, 1.6962), (0.0050, 1.6950), (0.0094, 1.6925)], 11, closed=False)
+    parts.append(gk.tube("Bridge", [Vector((p[0], y0 - 0.0004, p[1])) for p in br], 0.0009, "metal", ring=6))
+    ob = gk.join(parts, "Sunglasses")
+    gk.rigid(ob, {"head": 1.0})
+    spec = {"metal": dict(kind="metal", color=(0.70, 0.53, 0.26), rough=0.22, metal=1.0, rust=0.0),
+            "tips": dict(kind="plastic", color=(0.020, 0.020, 0.022), rough=0.35, wear=0.2, dirt=0.1),
+            "pad": dict(kind="plastic", color=(0.55, 0.55, 0.52), rough=0.3, wear=0.1, dirt=0.1),
+            "visor": dict(color=(0.030, 0.045, 0.036), alpha=0.86)}
+    return ob, spec, dict(size=512)
+
+
+@item("cos_glasses", "face", "Glasses", hides_hair=False)
+def build_cos_glasses(arm, body, W, refs):
+    """Everyday glasses: clear lenses in dark acetate rims (soft rectangles, a heavier brow line, the inner corners
+    cut away for the nose), a keyhole bridge, flat temples on small metal hinges."""
+    ntr = noear_tree(refs)
+    y0, wrap, tilt, z0 = -0.1490, 3.0, 0.10, 1.7035
+    outline = spline(RECT, 48)
+    n = len(outline)
+    cx = sum(p[0] for p in outline) / n
+    cz = sum(p[1] for p in outline) / n
+    parts = []
+    for s in (1.0, -1.0):
+        inner, mid, outer = [], [], []
+        for k, (x, z) in enumerate(outline):
+            xa, za = outline[k - 1]
+            xb, zb = outline[(k + 1) % n]
+            tx, tz = xb - xa, zb - za
+            L = math.hypot(tx, tz) or 1.0
+            nx, nz = tz / L, -tx / L
+            if nx * (x - cx) + nz * (z - cz) < 0:
+                nx, nz = -nx, -nz
+            wdt = 0.0034 + 0.0013 * max(0.0, min(1.0, (z - 1.693) / 0.006))
+            if x < 0.0215 and z < 1.684:
+                wdt = 0.0029
+            for f, lst in ((0.0, inner), (0.5, mid), (1.0, outer)):
+                px, pz = s * (x + nx * wdt * f), z + nz * wdt * f
+                lst.append(Vector((px, frame_y(px, pz, y0, wrap, tilt, z0), pz)))
+        rim = gk.grid("Rim", [inner, mid, outer], True, "frame")
+        gk.face_out(rim, outward=lambda c: Vector((0, -1, 0)))
+        gk.solidify(rim, 0.0040, offset=0.0)
+        parts.append(rim)
+        rows = lens_rows(outline, s, y0, wrap, tilt, z0, 0.0008, rings=4, grow=0.0006)
+        lens = gk.grid("Lens", rows, True, "visor")
+        merge(lens)
+        gk.face_out(lens, outward=lambda c: Vector((0, -1, 0)))
+        gk.solidify(lens, 0.0014, offset=0.0)
+        parts.append(lens)
+        ex = 0.0612
+        ey = frame_y(ex, 1.697, y0, wrap, tilt, z0)
+        parts.append(gk.box("EndPiece", Vector((s * ex, ey + 0.0040, 1.6970)), (0.0036, 0.0085, 0.0062), "frame",
+                            bevel_w=0.0009))
+        parts.append(gk.cylinder("Hinge", Vector((s * (ex + 0.0010), ey + 0.0083, 1.6970)), (0, 0, 1), 0.0011, 0.0058,
+                                 "metal", seg=8))
+        path = temple_path(ntr, s, Vector((s * (ex + 0.0014), ey + 0.0088, 1.6970)), 1.7005, 0.0016)
+        rad = [0.0022 - 0.0005 * k / (len(path) - 1) for k in range(len(path))]
+        parts.append(gk.tube("Temple", path, rad, "frame", ring=8, flat=0.48, up=lambda q: Vector((s, 0, 0))))
+    xs = [-0.0108 + 0.0216 * k / 10 for k in range(11)]
+    top = [Vector((x, frame_y(x, 1.7006, y0, wrap, tilt, z0), 1.7006 + 0.0004 * (1 - (x / 0.0108) ** 2))) for x in xs]
+    bot = [Vector((x, frame_y(x, 1.6940, y0, wrap, tilt, z0), 1.6940 + 0.0024 * (1 - (x / 0.0108) ** 2))) for x in xs]
+    bridge = gk.grid("Bridge", [top, bot], False, "frame")
+    gk.face_out(bridge, outward=lambda c: Vector((0, -1, 0)))
+    gk.solidify(bridge, 0.0040, offset=0.0)
+    parts.append(bridge)
+    ob = gk.join(parts, "Glasses")
+    gk.rigid(ob, {"head": 1.0})
+
+    def frame_extra(P, N, A_, B, U, c, rough, metal, h):
+        tort = gk.fbm(P * np.array((1.0, 1.0, 3.0), np.float32), 160.0, 61, 3)
+        c = gk.mix(c, np.array((0.060, 0.032, 0.014), np.float32), gk.smooth(0.55, 0.75, tort) * 0.55)
+        return c, rough, metal, h
+    spec = {"frame": dict(kind="plastic", color=(0.016, 0.014, 0.013), rough=0.22, wear=0.15, dirt=0.05,
+                          extra=frame_extra),
+            "metal": dict(kind="metal", color=(0.62, 0.62, 0.60), rough=0.25, metal=1.0, rust=0.0),
+            "visor": dict(color=(0.86, 0.90, 0.92), alpha=0.10)}
+    return ob, spec, dict(size=512)
+
+
+# ---------------------------------------------------------------- balaclava
+
+@item("cos_balaclava", "face", "Balaclava", hides_hair=True)
+def build_cos_balaclava(arm, body, W, refs):
+    """A black knit balaclava with one eye slot: over the whole head (ears and nose stretched over, not shrink-wrapped),
+    down the neck under every collar; ribbed at the neck, a rolled edge round the slot. The face part moves with the
+    head, the neck part with the neck."""
+    tr = head_tree(refs)
+    n_a = 56
+    azs = [k / n_a * math.tau - math.pi for k in range(n_a)]
+    n_p = 26
+    phis = [0.02 + (1.80 - 0.02) * i / (n_p - 1) for i in range(n_p)]
+    da, dp = math.tau / n_a, phis[1] - phis[0]
+    clear = 0.0028
+    # Every head's outermost point over each vertex's own patch (not just under the vertex): the flat faces between
+    # the vertices then clear a nose tip or an ear's rim that falls between two of them.
+    S = np.zeros((n_p, n_a))
+    for i, phi in enumerate(phis):
+        for j, a in enumerate(azs):
+            best = 0.0
+            for ka in (-0.5, 0.0, 0.5):
+                for kp in (-0.5, 0.0, 0.5):
+                    best = max(best, head_radius(tr, a + ka * da, max(phi + kp * dp, 0.02)))
+            S[i, j] = best + clear
+    S[0] = S[0].max()
+    # The neck: below the jaw the rays start inside the collars and hoods (8.8 cm from the neck's axis), so the knit
+    # goes under them.
+    zb = lambda a: 1.522 - 0.007 * math.cos(a) + 0.024 * math.sin(a) ** 2
+    n_k = 7
+    NR = np.zeros((n_k, n_a))
+    NZ = np.zeros((n_k, n_a))
+    for j, a in enumerate(azs):
+        z_last = (HEAD_C + head_dir(a, phis[-1]) * float(S[-1, j])).z
+        for k in range(n_k):
+            z = z_last + (zb(a) - z_last) * (k + 1) / n_k
+            start = 0.25 if z >= 1.555 else 0.088
+            best = 0.0
+            for ka in (-0.5, 0.0, 0.5):
+                dd = Vector((math.sin(a + ka * da), -math.cos(a + ka * da), 0.0))
+                for dz in (-0.004, 0.0, 0.004):
+                    o = Vector((0.0, -0.012, z + dz))
+                    hit = gk.hull_hit(tr, o + dd * start, -dd, start)
+                    if hit is not None:
+                        best = max(best, (hit - o).length)
+            NR[k, j] = (best if best > 0.0 else 0.055) + clear
+            NZ[k, j] = z
+    pts_o, pts_d = [], []
+    for i, phi in enumerate(phis):
+        pts_o.append([HEAD_C.copy() for _ in azs])
+        pts_d.append([head_dir(a, max(phi, 0.0)) for a in azs])
+    for k in range(n_k):
+        pts_o.append([Vector((0.0, -0.012, NZ[k, j])) for j in range(n_a)])
+        pts_d.append([Vector((math.sin(a), -math.cos(a), 0.0)) for a in azs])
+    RR = np.vstack([S, NR])
+    n_rows = n_p + n_k
+    # Stretched knit: no hollow is followed (behind the ears, under the chin, round the nose), down and around.
+    for _ in range(2):
+        for j in range(n_a):
+            RR[:, j] = envelope(RR[:, j], [pts_o[i][j] for i in range(n_rows)], [pts_d[i][j] for i in range(n_rows)])
+        for i in range(1, n_rows):
+            idx = list(range(n_a - 3, n_a)) + list(range(n_a)) + list(range(3))
+            env = envelope([RR[i, j] for j in idx], [pts_o[i][j] for j in idx], [pts_d[i][j] for j in idx])
+            RR[i] = np.asarray(env[3:3 + n_a])
+    req = RR.copy()
+    for _ in range(3):
+        avg = RR.copy()
+        avg[1:-1] = (RR[:-2] + RR[2:] + np.roll(RR[1:-1], 1, 1) + np.roll(RR[1:-1], -1, 1)) / 4
+        RR = np.maximum(req, avg)
+    rows = [[pts_o[i][j] + pts_d[i][j] * float(RR[i, j]) for j in range(n_a)] for i in range(n_rows)]
+    rows = cap_ring(rows)
+    PC, AW, PH = 1.40, 0.70, 0.215
+
+    def sval(a, phi):
+        return abs(a / AW) ** 3 + abs((phi - PC) / PH) ** 3
+
+    def r_at(a, phi):
+        fi = (phi - phis[0]) / (phis[1] - phis[0])
+        fj = (a - azs[0]) / (azs[1] - azs[0])
+        i_ = min(max(int(math.floor(fi)), 0), n_p - 2)
+        j_ = int(math.floor(fj))
+        ti, tj = fi - i_, fj - j_
+        j0, j1 = j_ % n_a, (j_ + 1) % n_a
+        return float((1 - ti) * ((1 - tj) * RR[i_, j0] + tj * RR[i_, j1]) + ti * ((1 - tj) * RR[i_ + 1, j0] + tj * RR[i_ + 1, j1]))
+    ob = gk.grid("Balaclava", rows, True, "knit")
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+
+    def param(vi):
+        i, j = divmod(vi, n_a)
+        return azs[j], (phis[i] if i < n_p else 9.0)
+    kill = []
+    for f in bm.faces:
+        ps = [param(v.index) for v in f.verts]
+        a_c = sum(p[0] for p in ps) / len(ps)
+        p_c = sum(p[1] for p in ps) / len(ps)
+        if max(abs(p[0]) for p in ps) < 2.0 and sval(a_c, p_c) < 1.0:
+            kill.append(f)
+    bmesh.ops.delete(bm, geom=kill, context="FACES_ONLY")
+    bm.verts.ensure_lookup_table()
+    hole = [v for v in bm.verts if v.is_boundary and v.link_faces and param(v.index)[1] < 5.0 and v.index >= n_a]
+    for v in hole:
+        a, phi = param(v.index)
+        val = sval(a, phi)
+        lam = val ** (-1.0 / 3.0) if val > 1e-6 else 1.0
+        a2, p2 = a * lam, PC + (phi - PC) * lam
+        v.co = HEAD_C + head_dir(a2, p2) * r_at(a2, p2)
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=0.0012)
+    bm.verts.index_update()
+    bm.verts.ensure_lookup_table()
+    edges = [e for e in bm.edges if e.is_boundary and all(abs((v.co - HEAD_C).normalized().z) < 0.6 and
+                                                          (v.co.z > 1.60) for v in e.verts)]
+    loop = []
+    if edges:
+        adj = {}
+        for e in edges:
+            a_, b_ = e.verts
+            adj.setdefault(a_.index, []).append(b_.index)
+            adj.setdefault(b_.index, []).append(a_.index)
+        start = edges[0].verts[0].index
+        prev, cur = None, start
+        while True:
+            loop.append(bm.verts[cur].co.copy())
+            nxt = [q for q in adj.get(cur, []) if q != prev]
+            if not nxt or nxt[0] == start:
+                break
+            prev, cur = cur, nxt[0]
+            if len(loop) > 400:
+                break
+    bm.to_mesh(me)
+    bm.free()
+    gk.face_out(ob, axis=((0.0, -0.012, 1.40), (HEAD_C.x, HEAD_C.y, HEAD_C.z)))
+    gk.solidify(ob, 0.0024)
+    parts = [ob]
+    if len(loop) > 8:
+        rim_pts = [p + (p - HEAD_C).normalized() * 0.0006 for p in loop]
+        parts.append(gk.tube("EyeRim", rim_pts, 0.0028, "rim", ring=8, closed=True, flat=0.75,
+                             up=lambda q: (q - HEAD_C).normalized()))
+    ob = gk.join(parts, "Balaclava")
+    gk.weights_from(ob, body, ("head", "neck", "chest"), "head")
+    blend_to_bone(ob, "head", 1.565, 1.605)
+
+    def knit_extra(P, N, A_, B, U, c, rough, metal, h):
+        az = az_np(P)
+        col = np.sin(az * 240.0)
+        row = np.sin(P[:, 2] * 2600.0 + 2.2 * np.abs(np.sin(az * 120.0)))
+        h += 0.00020 * col + 0.00016 * row
+        c = c * (0.92 + 0.05 * col + 0.04 * row)[:, None]
+        neck = gk.smooth(1.585, 1.565, P[:, 2])
+        rib = np.sin(az * 110.0)
+        h += 0.0006 * rib * neck
+        c = gk.mix(c, c * 0.65, gk.smooth(-0.1, -0.8, rib) * neck * 0.5)
+        lint = gk.smooth(0.74, 0.82, gk.fbm(P, 500.0, 71, 2))
+        c = gk.mix(c, np.array((0.09, 0.09, 0.095), np.float32), lint * 0.25)
+        return c, rough, metal, h
+
+    def rim_extra(P, N, A_, B, U, c, rough, metal, h):
+        rib = np.sin(U[:, 0] * math.tau * 160.0)
+        h += 0.0004 * rib
+        c = gk.mix(c, c * 0.7, gk.smooth(-0.1, -0.8, rib) * 0.4)
+        return c, rough, metal, h
+    spec = {"knit": dict(kind="knit", color=(0.020, 0.020, 0.023), rough=0.95, wear=0.25, dirt=0.12, extra=knit_extra),
+            "rim": dict(kind="knit", color=(0.018, 0.018, 0.020), rough=0.95, wear=0.2, dirt=0.1, extra=rim_extra)}
+    return ob, spec, dict(size=1024, nrm_size=512)
+
+
+# ---------------------------------------------------------------- cosmetics previews and icons
+
+COMBOS = [("cos_cap_red", "cos_sunglasses"), ("cos_beanie_olive", "cos_bandana_red"),
+          ("cos_cap_navy", "cos_surgical_mask"), ("cos_hardhat_white", "cos_glasses"),
+          ("cos_bucket_hat_camo", "cos_bandana_black"), ("cos_beanie_grey", "cos_balaclava"),
+          ("cos_headlamp", "cos_bandana_black"), ("cos_bucket_hat", "cos_sunglasses"),
+          ("cos_cap_olive", "cos_balaclava"), ("helmet_tactical", "cos_glasses")]
+
+
+def hides(gid):
+    it = ITEMS.get(gid)
+    return bool(it and it.get("hides_hair"))
+
+
+def dark_hair(meshes, col=(0.030, 0.024, 0.020)):
+    """The game tints the hair (hair_color); the bare import shows it light grey. Black-brown for the sheets."""
+    for m in meshes:
+        if "hair" not in m.name.lower():
+            continue
+        for slot in m.material_slots:
+            mat = slot.material
+            if mat is None or not mat.use_nodes:
+                continue
+            for nd in mat.node_tree.nodes:
+                inp = nd.inputs.get("Base Color") if hasattr(nd, "inputs") else None
+                if inp is None:
+                    continue
+                for ln in list(inp.links):
+                    mat.node_tree.links.remove(ln)
+                inp.default_value = (*col, 1.0)
+
+
+def _scene_with(people, gids, gap=4.0):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    load_clips()
+    rigs = []
+    bald = any(hides(g) for g in gids)
+    for k, who in enumerate(people):
+        arm, meshes = load_survivor(who, x_off=k * gap)
+        dark_hair(meshes)
+        if bald:
+            for m in meshes:
+                if "Hair" in m.name:
+                    m.hide_render = True
+        for g in gids:
+            if os.path.exists(os.path.join(gk.OUT_DIR, "gear_%s.glb" % g)):
+                wear(g, arm)
+        rigs.append(arm)
+    return rigs
+
+
+def combos(sets=COMBOS, people=("alex", "louie")):
+    """Head and face pieces worn together: front and three-quarter on two survivors, one row per pair."""
+    tdir = os.path.join(COS_WORK, "tiles")
+    os.makedirs(tdir, exist_ok=True)
+    tiles = []
+    for pair in sets:
+        rigs = _scene_with(people, pair)
+        cam = studio((360, 420))
+        for a in rigs:
+            bh.set_action(a, bpy.data.actions["idle"])
+        bpy.context.scene.frame_set(12)
+        for who, arm in zip(people, rigs):
+            hips = arm.matrix_world @ arm.pose.bones["hips"].head
+            for kind in ("front", "q"):
+                eye, look, lens = view_points("face", hips, kind)
+                p = os.path.join(tdir, "combo_%s_%s_%s.png" % ("-".join(pair), who, kind))
+                shoot(cam, p, eye, look, lens)
+                tiles.append((p, kind))
+    sheet(tiles, 4, os.path.join(COS_WORK, "combos.png"))
+
+
+def fits(gids, people=tuple(gk.SURVIVORS)):
+    """Each face piece on all five survivors (front and side), their own hair on."""
+    tdir = os.path.join(COS_WORK, "tiles")
+    os.makedirs(tdir, exist_ok=True)
+    for gid in gids:
+        if not os.path.exists(os.path.join(gk.OUT_DIR, "gear_%s.glb" % gid)):
+            continue
+        rigs = _scene_with(people, [gid])
+        cam = studio((300, 380))
+        for a in rigs:
+            bh.set_action(a, bpy.data.actions["idle"])
+        bpy.context.scene.frame_set(12)
+        tiles = []
+        for kind in ("front", "side"):
+            for who, arm in zip(people, rigs):
+                hips = arm.matrix_world @ arm.pose.bones["hips"].head
+                eye, look, lens = view_points("face", hips, kind)
+                p = os.path.join(tdir, "fit_%s_%s_%s.png" % (gid, who, kind))
+                shoot(cam, p, eye, look, lens)
+                tiles.append((p, kind))
+        sheet(tiles, len(people), os.path.join(COS_WORK, gid + "_fit.png"))
+
+
+def icons(gids, out_dir=None):
+    """256 px item pictures, see-through, from the front three-quarter (the look bake_item_icons.gd gives the 0.78
+    gear: an orthographic camera fitted to the piece, a warm key, a cool rim, a soft fill, filmic)."""
+    dst = out_dir or gk.ICON_DIR
+    os.makedirs(dst, exist_ok=True)
+    for gid in gids:
+        path = os.path.join(gk.OUT_DIR, "gear_%s.glb" % gid)
+        if not os.path.exists(path):
+            continue
+        if out_dir is None and not is_cos(gid):
+            print("ICON SKIP", gid, "(0.78 piece: bake_item_icons.gd)")
+            continue
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        obs = gk._import(path)
+        for o in obs:
+            if o.type == "ARMATURE":
+                o.data.pose_position = "REST"
+        meshes = []
+        for o in obs:
+            if o.type == "MESH" and not o.name.startswith("gear_"):
+                bpy.data.objects.remove(o)
+            elif o.type == "MESH":
+                meshes.append(o)
+        sc = bpy.context.scene
+        for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+            try:
+                sc.render.engine = eng
+                break
+            except TypeError:
+                continue
+        sc.render.resolution_x = sc.render.resolution_y = 256
+        sc.render.film_transparent = True
+        sc.render.image_settings.file_format = "PNG"
+        sc.render.image_settings.color_mode = "RGBA"
+        for vt in ("Filmic", "AgX"):
+            try:
+                sc.view_settings.view_transform = vt
+                break
+            except TypeError:
+                continue
+        world = bpy.data.worlds.new("w")
+        sc.world = world
+        bg = world.node_tree.nodes["Background"]
+        bg.inputs[0].default_value = (0.20, 0.205, 0.225, 1)
+        bg.inputs[1].default_value = 1.0
+        for name, frm, energy, col in (("key", (0.37, -0.696, 0.616), 3.4, (1.0, 0.93, 0.84)),
+                                       ("rim", (-0.325, 0.894, 0.309), 4.2, (0.6, 0.72, 1.0)),
+                                       ("fill", (-0.62, -0.68, 0.40), 1.0, (0.9, 0.88, 0.95))):
+            l = bpy.data.lights.new(name, "SUN")
+            l.energy = energy
+            l.color = col
+            l.angle = math.radians(6)
+            o = bpy.data.objects.new(name, l)
+            o.rotation_euler = Vector(frm).normalized().to_track_quat("Z", "Y").to_euler()
+            sc.collection.objects.link(o)
+        bpy.context.view_layer.update()
+        deps = bpy.context.evaluated_depsgraph_get()
+        pts = []
+        for m in meshes:
+            eo = m.evaluated_get(deps)
+            me = eo.to_mesh()
+            mw = m.matrix_world
+            pts += [mw @ v.co for v in me.vertices]
+            eo.to_mesh_clear()
+        D = Vector((0.55, -1.0, 0.32)).normalized()
+        q = (-D).to_track_quat("-Z", "Y")
+        right, up = q @ Vector((1, 0, 0)), q @ Vector((0, 1, 0))
+        xs = [p.dot(right) for p in pts]
+        ys = [p.dot(up) for p in pts]
+        ds = [p.dot(D) for p in pts]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        cam.data.type = "ORTHO"
+        cam.data.ortho_scale = max(max(xs) - min(xs), max(ys) - min(ys)) * 1.12
+        cam.data.clip_start, cam.data.clip_end = 0.01, 20.0
+        cam.rotation_euler = q.to_euler()
+        cam.location = right * cx + up * cy + D * (max(ds) + 2.0)
+        sc.render.filepath = os.path.join(dst, gid + ".png")
+        bpy.ops.render.render(write_still=True)
+        print("ICON", sc.render.filepath)
+
+
 
 def refs_for(gid):
     slot = ITEMS[gid]["slot"]
@@ -1723,6 +3242,16 @@ def refs_for(gid):
 
 
 def build_one(gid, do_export=True):
+    tex0 = gk.TEX
+    if is_cos(gid):
+        gk.TEX = COS_TEX
+    try:
+        return _build_one(gid, do_export)
+    finally:
+        gk.TEX = tex0
+
+
+def _build_one(gid, do_export=True):
     it = ITEMS[gid]
     print("=== BUILD", gid)
     arm, body = gk.load_base(("idle",))
@@ -1737,20 +3266,25 @@ def build_one(gid, do_export=True):
     gk.bake_and_material(ob, gid, spec, size=opts.get("size", 512), nrm_size=opts.get("nrm_size"),
                          ao_trees=[body_tree], nrm_strength=opts.get("nrm_strength", 1.0))
     tris = gk.finish(arm, ob, gid)
-    gk.save_gear_ref(gid, ob)
+    if is_cos(gid):
+        save_cos_ref(gid, ob)
+    else:
+        gk.save_gear_ref(gid, ob)
     bpy.data.objects.remove(body)
     info = dict(id=gid, slot=it["slot"], name=it["name"], bones=gk.bones_of(ob), tris=tris,
                 file="res://assets/characters/gear/gear_%s.glb" % gid)
     if it["slot"] == "head":
         info["hides_hair"] = True
+    if is_cos(gid):
+        info["hides_hair"] = bool(it["hides_hair"])
     if gid in BOOT_TOP:
         info["covers_below"] = BOOT_TOP[gid]
     if do_export:
         path = gk.export(arm, gid)
         info["bytes"] = os.path.getsize(path)
     print("ITEM", json.dumps(info))
-    os.makedirs(gk.CACHE, exist_ok=True)
-    with open(os.path.join(gk.CACHE, "info_%s.json" % gid), "w") as f:
+    os.makedirs(cache_of(gid), exist_ok=True)
+    with open(os.path.join(cache_of(gid), "info_%s.json" % gid), "w") as f:
         json.dump(info, f)
     return info
 
@@ -1760,21 +3294,34 @@ BOOT_TOP = {"boots_combat": 0.245, "boots_work": 0.195, "sneakers_high": 0.15, "
 ORDER = LOWER_PANTS + FEET + ["legguard_riot"] + BODY + SHOULDER + HEAD + ["backpack"]
 
 
-def write_json():
+def write_json(built):
+    """0.89: gear.json keeps every entry it has; the pieces built now replace theirs in place or are added at the end."""
+    path = os.path.join(gk.OUT_DIR, "gear.json")
     out = []
-    for gid in ORDER:
-        p = os.path.join(gk.CACHE, "info_%s.json" % gid)
+    if os.path.exists(path):
+        with open(path) as f:
+            out = json.load(f)
+    if not isinstance(out, list):
+        out = []
+    at = {e.get("id"): k for k, e in enumerate(out) if isinstance(e, dict)}
+    for gid in built:
+        p = os.path.join(cache_of(gid), "info_%s.json" % gid)
         if not os.path.exists(p):
             continue
         d = json.load(open(p))
         e = {"id": d["id"], "slot": d["slot"], "name": d["name"]}
-        if d["slot"] == "head":
+        if "hides_hair" in d:
+            e["hides_hair"] = bool(d["hides_hair"])
+        elif d["slot"] == "head":
             e["hides_hair"] = True
         if "covers_below" in d:
             e["covers_below"] = d["covers_below"]
         e.update(bones=d["bones"], tris=d["tris"], file=d["file"])
-        out.append(e)
-    path = os.path.join(gk.OUT_DIR, "gear.json")
+        if gid in at:
+            out[at[gid]] = e
+        else:
+            at[gid] = len(out)
+            out.append(e)
     with open(path, "w") as f:
         json.dump(out, f, indent=1)
     print("WROTE", path, len(out))
@@ -1845,6 +3392,7 @@ VIEWS = {
     "lower": ((0.0, 0.0, 0.55), 2.5, 0.10, 50),
     "feet": ((0.0, -0.06, 0.20), 1.25, 0.25, 50),
     "back": ((0.0, 0.04, 1.20), 2.6, 0.30, 50),
+    "face": ((0.0, -0.03, 1.665), 0.62, 0.04, 85),
 }
 
 
@@ -1924,19 +3472,21 @@ def sheet(tiles, cols, out):
 
 
 def preview(gids, people=("alex", "aljay")):
-    os.makedirs(gk.WORK, exist_ok=True)
-    tdir = os.path.join(gk.WORK, "tiles")
-    os.makedirs(tdir, exist_ok=True)
     for gid in gids:
         if not os.path.exists(os.path.join(gk.OUT_DIR, "gear_%s.glb" % gid)):
             continue
+        work = work_of(gid)
+        tdir = os.path.join(work, "tiles")
+        os.makedirs(tdir, exist_ok=True)
         slot = ITEMS[gid]["slot"]
         bpy.ops.wm.read_factory_settings(use_empty=True)
         load_clips()
         rigs = []
         for k, who in enumerate(people):
             arm, meshes = load_survivor(who, x_off=k * 4.0)
-            if slot == "head":
+            if is_cos(gid):
+                dark_hair(meshes)
+            if hides(gid):
                 for m in meshes:
                     if "Hair" in m.name:
                         m.hide_render = True
@@ -1956,7 +3506,7 @@ def preview(gids, people=("alex", "aljay")):
                     p = os.path.join(tdir, "%s_%s_%s_%s.png" % (gid, who, pose, kind))
                     shoot(cam, p, eye, look, lens)
                     tiles.append((p, "%s %s %s" % (who, pose, kind)))
-        sheet(tiles, 4, os.path.join(gk.WORK, gid + ".png"))
+        sheet(tiles, 4, os.path.join(work, gid + ".png"))
 
 
 # ================================================================ poke-through check
@@ -2079,7 +3629,9 @@ def check(gids, bodies=CHECK_BODIES, clips=CHECK_CLIPS):
         line = "POKE %-18s covered-verts-out(max over clips) " % gid + " ".join(cells)
         print(line)
         lines.append(line)
-    with open(os.path.join(gk.WORK, "check.txt"), "a") as f:
+    work = COS_WORK if any(is_cos(g) for g in gids) else gk.WORK
+    os.makedirs(work, exist_ok=True)
+    with open(os.path.join(work, "check.txt"), "a") as f:
         f.write(chr(10).join(lines) + chr(10))
 
 
@@ -2091,7 +3643,7 @@ def shot(spec):
     arm, meshes = load_survivor(who)
     for gid in ids.split("+"):
         wear(gid, arm)
-    if any(ITEMS.get(g, {}).get("slot") == "head" for g in ids.split("+")):
+    if any(hides(g) for g in ids.split("+")):
         for m in meshes:
             if "Hair" in m.name:
                 m.hide_render = True
@@ -2099,7 +3651,7 @@ def shot(spec):
     bh.set_action(arm, bpy.data.actions[clip])
     bpy.context.scene.frame_set(int(frame))
     hips = arm.matrix_world @ arm.pose.bones["hips"].head
-    out = os.path.join(gk.WORK, "shots")
+    out = os.path.join(work_of(ids.split("+")[0]), "shots")
     os.makedirs(out, exist_ok=True)
     tiles = []
     slot = ITEMS[ids.split("+")[0]]["slot"]
@@ -2117,17 +3669,31 @@ def main():
     for x in a:
         if x.startswith("only="):
             only += x[5:].split(",")
-    ids = [g for g in ORDER if g in ITEMS and (not only or g in only)]
+    ids = [g for g in ORDER + COS if g in ITEMS and (not only or g in only)]
     if "refs" in a:
         gk.cache_refs()
+    if any(is_cos(g) for g in ids) and ("export" in a or "cosrefs" in a):
+        cos_refs()
     if "export" in a:
         for gid in ids:
             build_one(gid)
-        write_json()
+        write_json(ids)
     if "preview" in a:
-        preview(ids)
+        face_only = bool(ids) and all(ITEMS[g]["slot"] == "face" for g in ids)
+        preview(ids, people=("louie", "anthony") if face_only else ("alex", "aljay"))
+    if "fits" in a:
+        fits([g for g in ids if ITEMS[g]["slot"] == "face"])
+    if "combos" in a:
+        combos()
+    if "icons" in a:
+        icons(ids, next((x[9:] for x in a if x.startswith("iconsdir=")), None))
     if "check" in a:
-        check(ids)
+        bodies = CHECK_BODIES
+        if any(is_cos(g) for g in ids):
+            extra = ["outfit_" + k for k in ("hoodie_dark", "raincoat", "police", "barong", "biker", "security",
+                                             "pinstripe", "hivis_shirt", "tactical_blood")]
+            bodies = CHECK_BODIES + [b for b in extra if os.path.exists(os.path.join(SURV_DIR, "outfits", b + ".glb"))]
+        check(ids, bodies=bodies)
     for x in a:
         if x.startswith("shot="):
             shot(x[5:])

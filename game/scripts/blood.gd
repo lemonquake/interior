@@ -38,6 +38,56 @@ const DEPTH := .42
 ## crowd asks for a hundred at once, eight rays each).
 const LAUNCH_PER_FRAME := 40
 
+## 1.01 (gore that makes less): the gore's voices come from a ring (made behind the loading screen in `warm`, one more
+## only when every one is still busy, so none is cut short), and splats and spots retired past their counts are hidden
+## and laid again as the next ones. The same blood, in the same amounts, places and order. (Measured and left as they
+## were: the bursts' emitters, restarted, made a storm's frames slower; a body's wound marks, moved between hit boxes,
+## cost more than new ones.) `--no-gore-pool` builds and frees as before (tests/gore_same.gd compares the two).
+static var pooled := not ("--no-gore-pool" in OS.get_cmdline_user_args())
+const SPARE_MARKS := 200
+const HordeN := preload("res://scripts/horde_native.gd")
+
+## Voices kept for use again: those resting, and those in use (oldest first, each with the time it would have been
+## freed). `take` gives a resting one, or null (the caller makes one more: `count` of them), or once `most` are made
+## the oldest in use all the same. `due` puts to rest (`rest`: stopped) those whose time is up, as freeing them did.
+## Every one lives as long, so the busy list stays in order.
+class Ring:
+	var free: Array = []
+	var busy: Array = []
+	var busy_end := PackedFloat64Array()
+	var head := 0
+	var count := 0
+	var most := 256
+	func take() -> Object:
+		if not free.is_empty(): return free.pop_back()
+		if count >= most and head < busy.size():
+			head += 1
+			return busy[head - 1]
+		return null
+	func use(o: Object, end: float) -> void:
+		busy.append(o)
+		busy_end.append(end)
+	func due(now: float, rest: Callable) -> void:
+		while head < busy.size() and busy_end[head] <= now:
+			var o: Object = busy[head]
+			head += 1
+			if is_instance_valid(o):
+				rest.call(o)
+				free.append(o)
+		if head > 128 and head * 2 > busy.size():
+			busy = busy.slice(head)
+			busy_end = busy_end.slice(head)
+			head = 0
+
+var _voices := Ring.new()
+var _clock := 0.0
+var _spare_splats: Array = []
+var _spare_spots: Array = []
+## 1.01: the drops' arcs and flight in C++ (native/horde/src/gore.cpp), or null: the GDScript below.
+var _gore = HordeN.gore()
+## (One ray query used for every ray a wound casts: each was made anew.)
+var _q := PhysicsRayQueryParameters3D.new()
+
 var main: Node
 var mobile := false
 ## 0.64: no Decal on this renderer (a phone's Compatibility): the marks are flat quads (scripts/blood_marks.gd).
@@ -65,6 +115,12 @@ var _bleeders: Array = []
 var _budget := 0.0
 var _pieces: Array = []
 var _gibs: Array = []
+
+func _cast(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:
+	_q.from = from
+	_q.to = to
+	_q.collision_mask = MASK
+	return space.intersect_ray(_q)
 
 func setup(main_node: Node) -> void:
 	main = main_node
@@ -117,6 +173,8 @@ func _lay(node: Node3D, basis: Basis, point: Vector3, up: Vector3, lift: float) 
 		node.queue_free()
 		return
 	node.global_transform = Transform3D(basis, point + up * (0.0 if flat else lift))
+	# (1.01: one used again moved from where it lay: no frame drawn between the two places.)
+	if pooled: node.reset_physics_interpolation()
 
 func _particle_mesh(texture: String, size: Vector2, colour: Color, glow: Color) -> QuadMesh:
 	var quad := QuadMesh.new()
@@ -164,6 +222,30 @@ func clear_away(keep: Array, radius: float) -> int:
 			gone += 1
 	return gone
 
+## 0.86 (Survive the Night, every game its own): the oldest blood marks, spots, torn-off parts and gibs past these
+## counts freed, at most `budget` of them a call (a wave's whole mess, 0 for each, is swept a slice a frame). Returns
+## how many are left over the counts.
+func trim(decals: int, spots_left: int, parts_left: int, gibs_left: int, budget := 16) -> int:
+	var lists: Array = [[_decals, decals], [_spots, spots_left], [_pieces, parts_left], [_gibs, gibs_left]]
+	var over := 0
+	for pair: Array in lists:
+		var list: Array = pair[0]
+		var keep: int = pair[1]
+		while list.size() > keep and budget > 0:
+			var old: Variant = list.pop_front()
+			if is_instance_valid(old):
+				# (1.01: a splat or a spot kept hidden for the next night's.)
+				if list == _decals: _retire(old, _spare_splats)
+				elif list == _spots: _retire(old, _spare_spots)
+				else: (old as Node).queue_free()
+				budget -= 1
+		over += maxi(list.size() - keep, 0)
+	if decals == 0 and spots_left == 0 and over == 0:
+		_flying.clear()
+		if _gore != null: _gore.fly_clear()
+		if _fly_mesh != null: _fly_mesh.visible_instance_count = 0
+	return over
+
 func clear() -> void:
 	for decal in _decals + _spots:
 		if is_instance_valid(decal):
@@ -176,9 +258,61 @@ func clear() -> void:
 	_pieces.clear()
 	_gibs.clear()
 	_flying.clear()
+	if _gore != null: _gore.fly_clear()
 	_bleeders.clear()
+	for spare in _spare_splats + _spare_spots:
+		if is_instance_valid(spare): (spare as Node).queue_free()
+	_spare_splats.clear()
+	_spare_spots.clear()
 	if _fly_mesh != null:
 		_fly_mesh.visible_instance_count = 0
+
+## 1.01: a splat or a spot past its count: hidden and kept for the next (at most SPARE_MARKS), else freed.
+func _retire(old: Variant, spares: Array) -> void:
+	if not is_instance_valid(old): return
+	if pooled and old is Decal and spares.size() < SPARE_MARKS:
+		var d := old as Decal
+		d.visible = false
+		d.remove_from_group("blood_decals")
+		# (Freed, it would still answer is_instance_valid for the rest of a frame's _process: so a spot put away
+		# there still counts as there until the frame is out, and none is used again in the frame it was put away.)
+		d.set_meta("gone", -1 if Engine.is_in_physics_frame() else Engine.get_process_frames())
+		spares.append(d)
+	else:
+		(old as Node).queue_free()
+
+## One kept for use again (the longest put away), or null.
+static func _spare(spares: Array) -> Decal:
+	while not spares.is_empty():
+		var d: Variant = spares[0]
+		if not is_instance_valid(d):
+			spares.pop_front()
+			continue
+		if int((d as Node).get_meta("gone", -1)) == Engine.get_process_frames(): return null
+		spares.pop_front()
+		return d as Decal
+	return null
+
+## (1.01) Whether a spot a bleeder left (`n` the use it was then) is still there, as a freed one would have been.
+static func _still(spot: Variant, n: int) -> bool:
+	if spot == null or not is_instance_valid(spot): return false
+	var node := spot as Node3D
+	if int(node.get_meta("n", 0)) != n: return false
+	return node.visible or int(node.get_meta("gone", -1)) == Engine.get_process_frames()
+
+## `node` under `parent` (one used again may be under something else).
+static func _put(node: Node, parent: Node) -> void:
+	var was := node.get_parent()
+	if was == parent: return
+	if was != null: was.remove_child(node)
+	parent.add_child(node)
+
+## A mark used again: a tween still growing it (a pool) stopped first.
+static func _calm(node: Node) -> void:
+	if node.has_meta("grow"):
+		var tw: Variant = node.get_meta("grow")
+		if tw is Tween and (tw as Tween).is_valid(): (tw as Tween).kill()
+		node.remove_meta("grow")
 
 # ---------------------------------------------------------------- a hit
 
@@ -207,11 +341,11 @@ func wound(_zombie: Node3D, _body: Node3D, point: Vector3, dir: Vector3, dealt: 
 	for i in throws:
 		var way := (dir + Vector3(randf_range(-.45, .45), randf_range(-.5, .28), randf_range(-.45, .45))).normalized()
 		var reach := 1.1 + 3.4 * power * randf_range(.45, 1.0)
-		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(point, point + way * reach, MASK))
+		var hit := _cast(space, point, point + way * reach)
 		if hit.is_empty():
 			# It falls short of anything: onto the ground under where it ran out of speed.
 			var from := point + way * reach * .6
-			hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.2, MASK))
+			hit = _cast(space, from, from + Vector3.DOWN * 3.2)
 			if not hit.is_empty():
 				_splat(hit.position, hit.normal, way, randf_range(.16, .34) * sqrt(power), hit.collider)
 			continue
@@ -230,7 +364,7 @@ func wound(_zombie: Node3D, _body: Node3D, point: Vector3, dir: Vector3, dealt: 
 	# And straight down from the wound.
 	if _bursts <= 4:
 		var under := point + Vector3(randf_range(-.25, .25), 0, randf_range(-.25, .25))
-		var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(under, under + Vector3.DOWN * 2.4, MASK))
+		var ground := _cast(space, under, under + Vector3.DOWN * 2.4)
 		if not ground.is_empty():
 			_splat(ground.position, ground.normal, dir, randf_range(.2, .42), ground.collider)
 
@@ -256,7 +390,7 @@ func _splat(point: Vector3, normal: Vector3, way: Vector3, size: float, collider
 	var graze := 1.0 + .7 * (1.0 - absf(way.dot(up))) * randf()
 	var decal := _decal(kit, Vector3(size * randf_range(.85, 1.15), DEPTH, size * graze))
 	var parent: Node3D = collider as Node3D if collider is RigidBody3D else _world()
-	parent.add_child(decal)
+	_put(decal, parent)
 	# Mostly in front of the surface, so a thin wall's other face stays clean.
 	_lay(decal, Basis(across, up, along), point, up, DEPTH * .5 - .11)
 
@@ -265,21 +399,27 @@ func _decal(kit: Array, size: Vector3) -> Node3D:
 		var mark := marks.mark(str(kit[2]), size, Color(.92, .8, .8), 38.0)
 		_keep_decal(mark)
 		return mark
-	var decal := Decal.new()
-	decal.name = "Blood"
+	var decal: Decal = _spare(_spare_splats) if pooled else null
+	if decal != null:
+		# (One used again keeps what every splat shares.)
+		_calm(decal)
+		decal.visible = true
+	else:
+		decal = Decal.new()
+		decal.name = "Blood"
+		decal.texture_orm = _orm
+		decal.modulate = Color(.92, .8, .8)
+		decal.albedo_mix = 1.0
+		decal.normal_fade = .35
+		decal.upper_fade = .25
+		decal.lower_fade = .25
+		decal.cull_mask = 0xFFFFF
+		decal.distance_fade_enabled = true
+		decal.distance_fade_begin = 38.0
+		decal.distance_fade_length = 10.0
 	decal.size = size
 	decal.texture_albedo = kit[0]
 	decal.texture_normal = kit[1]
-	decal.texture_orm = _orm
-	decal.modulate = Color(.92, .8, .8)
-	decal.albedo_mix = 1.0
-	decal.normal_fade = .35
-	decal.upper_fade = .25
-	decal.lower_fade = .25
-	decal.cull_mask = 0xFFFFF
-	decal.distance_fade_enabled = true
-	decal.distance_fade_begin = 38.0
-	decal.distance_fade_length = 10.0
 	decal.add_to_group("blood_decals")
 	_keep_decal(decal)
 	return decal
@@ -287,9 +427,7 @@ func _decal(kit: Array, size: Vector3) -> Node3D:
 func _keep_decal(decal: Node3D) -> void:
 	_decals.append(decal)
 	if _decals.size() > MAX_DECALS:
-		var old: Node3D = _decals.pop_front()
-		if is_instance_valid(old):
-			old.queue_free()
+		_retire(_decals.pop_front(), _spare_splats)
 
 ## 0.43: a wound that stays on the struck part and runs (the co-op infected had none). `holder` keeps its last six.
 func mark_wound(holder: Node, body: Node3D, point: Vector3, dir: Vector3, layer: int) -> void:
@@ -337,60 +475,74 @@ func wound_decal() -> Node3D:
 func pool(at: Vector3) -> void:
 	if not is_inside_tree():
 		return
-	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .3, at + Vector3.DOWN * 2.5, MASK))
+	var hit := _cast(get_world_3d().direct_space_state, at + Vector3.UP * .3, at + Vector3.DOWN * 2.5)
 	if hit.is_empty():
 		return
 	var up: Vector3 = (hit.normal as Vector3).normalized()
 	var along := up.cross(Vector3.RIGHT if absf(up.x) < .9 else Vector3.UP).normalized().rotated(up, randf() * TAU)
 	var full := randf_range(1.0, 1.6)
 	var decal := _decal(_pools[randi() % _pools.size()], Vector3(.25, DEPTH, .25))
-	_world().add_child(decal)
+	_put(decal, _world())
 	_lay(decal, Basis(up.cross(along).normalized(), up, along), hit.position as Vector3, up, DEPTH * .5 - .11)
 	var tween := decal.create_tween()
 	tween.tween_property(decal, "size", Vector3(full, DEPTH, full), randf_range(7.0, 11.0)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if pooled: decal.set_meta("grow", tween)
 	_sound(hit.position, "splat_%d" % (1 + randi() % 2), -10.0)
 
 # ---------------------------------------------------------------- the burst
 
 func _burst(point: Vector3, dir: Vector3, power: float) -> void:
 	var basis := Basis.looking_at(dir, Vector3.UP if absf(dir.y) < .95 else Vector3.RIGHT)
+	var puff := minf(power, 2.4)
+	# (1.01: kept made and freed. Emitters used again (restarted) were tried: ~25 us less a burst, but the frames of a
+	# storm 1.2-1.4 ms slower at the median (tests/gore_bench.gd, each kind on its own), so not.)
+	var mist := _new_mist()
+	mist.amount = 10 + int(power * 7.0)
+	mist.initial_velocity_max = 3.2 + 1.6 * puff
+	mist.scale_amount_min = .3 * sqrt(puff)
+	mist.scale_amount_max = .85 * sqrt(puff)
+	_emit(mist, Transform3D(basis, point + dir * .05), 1.0)
+	var drops := _new_spray()
+	drops.amount = 22 + int(power * 18.0)
+	drops.initial_velocity_max = 5.5 + 2.5 * power
+	_emit(drops, Transform3D(basis, point), 1.3)
+
+## A fine haze, not a cloud: everything of a burst's mist but how much and how hard (set each time).
+func _new_mist() -> CPUParticles3D:
 	var mist := CPUParticles3D.new()
 	mist.name = "BloodMist"
 	mist.one_shot = true
-	var puff := minf(power, 2.4)
-	mist.amount = 10 + int(power * 7.0)
 	mist.explosiveness = .92
 	mist.lifetime = .42
 	mist.mesh = _mist_mesh
 	mist.direction = Vector3(0, 0, -1)
 	mist.spread = 32.0
 	mist.initial_velocity_min = .8
-	mist.initial_velocity_max = 3.2 + 1.6 * puff
 	mist.damping_min = 4.0
 	mist.damping_max = 7.5
 	mist.gravity = Vector3(0, -1.6, 0)
-	mist.scale_amount_min = .3 * sqrt(puff)
-	mist.scale_amount_max = .85 * sqrt(puff)
 	mist.scale_amount_curve = _grow
 	mist.angle_max = 360.0
 	mist.color_ramp = _fade
-	_emit(mist, Transform3D(basis, point + dir * .05), 1.0)
+	return mist
+
+func _new_spray() -> CPUParticles3D:
 	var drops := CPUParticles3D.new()
 	drops.name = "BloodDrops"
 	drops.one_shot = true
-	drops.amount = 22 + int(power * 18.0)
 	drops.explosiveness = 1.0
 	drops.lifetime = .85
 	drops.mesh = _drop_mesh
 	drops.direction = Vector3(0, .25, -1)
 	drops.spread = 40.0
 	drops.initial_velocity_min = 1.4
-	drops.initial_velocity_max = 5.5 + 2.5 * power
 	drops.gravity = Vector3(0, -9.8, 0)
 	drops.scale_amount_min = .5
 	drops.scale_amount_max = 1.5
 	drops.color_ramp = _fade
-	_emit(drops, Transform3D(basis, point), 1.3)
+	return drops
+
+static func _rest_voice(o: Object) -> void: (o as AudioStreamPlayer3D).stop()
 
 func _emit(particles: CPUParticles3D, at: Transform3D, life: float) -> void:
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -400,12 +552,41 @@ func _emit(particles: CPUParticles3D, at: Transform3D, life: float) -> void:
 	particles.emitting = true
 	get_tree().create_timer(life, false).timeout.connect(particles.queue_free)
 
+## 0.85 (behind a loading screen): what a first wound would read or make in its tick: every sound read in, and one
+## burst where nobody sees it (`hidden`, under the ground) so its particles' materials are made now. The first fight
+## in Survive the Night was a 13 ms burst and 1-5 ms a sound read from disk, in the tick of the hit.
+const SOUND_SETS := {"flesh": 6, "sploosh": 3, "pellets": 2, "splat": 2, "tear": 3, "bone": 3, "gib": 2, "thud": 3}
+const WARM_VOICES := 32
+func warm(hidden: Vector3) -> void:
+	for key: String in SOUND_SETS:
+		for i in int(SOUND_SETS[key]):
+			var k := "%s_%d" % [key, i + 1]
+			if not _streams.has(k):
+				var path := SOUNDS + k + ".ogg"
+				_streams[k] = InteriorQuickSound.of(load(path)) if ResourceLoader.exists(path) else null
+	_burst(hidden, Vector3.FORWARD, 1.0)
+	# 1.01: the voices made for a fight's worth of hits (more are made only if a bigger one comes).
+	if pooled:
+		while _voices.count < WARM_VOICES: _voices.free.append(_voice())
+
 func _sound(at: Vector3, key: String, volume: float) -> void:
 	if not _streams.has(key):
 		var path := SOUNDS + key + ".ogg"
-		_streams[key] = load(path) if ResourceLoader.exists(path) else null
+		_streams[key] = InteriorQuickSound.of(load(path)) if ResourceLoader.exists(path) else null
 	var stream: AudioStream = _streams[key]
 	if stream == null:
+		return
+	if pooled:
+		# (1.01: a voice from the ring, stopped 1.2 s on as the one made for it was freed then.)
+		var v: AudioStreamPlayer3D = _voices.take()
+		if v == null: v = _voice()
+		v.stop()
+		v.stream = stream
+		v.volume_db = volume
+		v.pitch_scale = randf_range(.88, 1.12)
+		v.global_position = at
+		v.play()
+		_voices.use(v, _clock + 1.2)
 		return
 	var voice := AudioStreamPlayer3D.new()
 	voice.stream = stream
@@ -419,6 +600,22 @@ func _sound(at: Vector3, key: String, volume: float) -> void:
 	voice.global_position = at
 	voice.play()
 	get_tree().create_timer(1.2, false).timeout.connect(voice.queue_free)
+
+## (1.01) One more of the gore's voices.
+func _voice() -> AudioStreamPlayer3D:
+	var voice := AudioStreamPlayer3D.new()
+	voice.unit_size = 4.0
+	voice.max_distance = 50.0
+	if AudioServer.get_bus_index("Gun") >= 0:
+		voice.bus = "Gun"
+	add_child(voice)
+	_voices.count += 1
+	return voice
+
+## (1.01) Voices whose time is up stopped (the clock is the frames', as the timers that freed them).
+func _rings_tick(delta: float) -> void:
+	_clock += delta
+	_voices.due(_clock, _rest_voice)
 
 # ---------------------------------------------------------------- drop by drop
 
@@ -528,6 +725,12 @@ func drop(from: Vector3, velocity: Vector3, size: float, bleeder: Variant = null
 
 func _launch(from: Vector3, velocity: Vector3, size: float, bleeder: Variant) -> void:
 	var space := get_world_3d().direct_space_state
+	if _gore != null:
+		# 1.01: the arc in C++ (one ray query used again), the flight too: `_flying` keeps what landing needs.
+		var r: Array = _gore.arc(space, from, velocity, MASK)
+		_gore.fly_add(from, velocity, float(r[0]), size)
+		_flying.append({"size": size, "hit": r[1], "way": r[2], "bleeder": bleeder})
+		return
 	var p := from
 	var v := velocity
 	var t := 0.0
@@ -535,7 +738,7 @@ func _launch(from: Vector3, velocity: Vector3, size: float, bleeder: Variant) ->
 	for i in 8:
 		var h := .05 + .04 * i
 		var q := p + v * h + Vector3.DOWN * (4.9 * h * h)
-		hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(p, q, MASK))
+		hit = _cast(space, p, q)
 		if not hit.is_empty():
 			t += h * p.distance_to(hit.position) / maxf(p.distance_to(q), .0001)
 			v.y -= 9.8 * h
@@ -547,6 +750,7 @@ func _launch(from: Vector3, velocity: Vector3, size: float, bleeder: Variant) ->
 		"way": v.normalized() if v.length() > .01 else Vector3.DOWN, "bleeder": bleeder})
 
 func _process(delta: float) -> void:
+	_rings_tick(delta)
 	if not _queued.is_empty():
 		var now := _queued.slice(0, LAUNCH_PER_FRAME)
 		_queued = _queued.slice(LAUNCH_PER_FRAME)
@@ -554,6 +758,15 @@ func _process(delta: float) -> void:
 			if is_inside_tree():
 				_launch(q[0], q[1], q[2], q[3])
 	if _fly_mesh == null or (_flying.is_empty() and _fly_mesh.visible_instance_count == 0):
+		return
+	if _gore != null:
+		# 1.01: every drop moved and drawn in one call (one buffer to the MultiMesh); those down are landed here.
+		var landed: PackedInt32Array = _gore.fly_step(delta, _fly_mesh.get_rid(), MAX_FLYING)
+		for i in landed:
+			var d: Dictionary = _flying[i]
+			_flying.remove_at(i)
+			_drop_lands(d)
+		_fly_mesh.visible_instance_count = mini(_flying.size(), MAX_FLYING)
 		return
 	for i in range(_flying.size() - 1, -1, -1):
 		var d: Dictionary = _flying[i]
@@ -584,7 +797,7 @@ func _drop_lands(d: Dictionary) -> void:
 	if bleeder is Dictionary:
 		# A drip onto the spot the last drip made: the spot widens.
 		var last: Variant = (bleeder as Dictionary).get("spot")
-		if last != null and is_instance_valid(last):
+		if _still(last, int((bleeder as Dictionary).get("spot_n", 0))):
 			var puddle := last as Node3D
 			var wide: Vector3 = puddle.get("size")
 			if puddle.global_position.distance_to(hit.position) < .07 + wide.x * .35:
@@ -594,6 +807,7 @@ func _drop_lands(d: Dictionary) -> void:
 	var spot := _spot(hit.position, hit.normal, d.way, float(d.size), hit.collider)
 	if bleeder is Dictionary:
 		(bleeder as Dictionary)["spot"] = spot
+		(bleeder as Dictionary)["spot_n"] = int(spot.get_meta("n", 0)) if is_instance_valid(spot) else 0
 
 ## Where a drop landed: round if it fell straight onto the surface, drawn out along its way if it struck at a slant
 ## (the flatter the longer), with the tail pointing the way it was going.
@@ -615,35 +829,40 @@ func _spot(point: Vector3, normal: Vector3, way: Vector3, size: float, collider:
 		_lay(mark, Basis(across, up, along), point, up, 0.0)
 		_keep_spot(mark)
 		return mark
-	var decal := Decal.new()
-	decal.name = "BloodSpot"
+	# 1.01: one put away used again (its own settings kept; what differs drop to drop set again), else a new one.
+	var decal: Decal = _spare(_spare_spots) if pooled else null
+	if decal != null:
+		decal.set_meta("n", int(decal.get_meta("n", 0)) + 1)
+		decal.visible = true
+	else:
+		decal = Decal.new()
+		decal.name = "BloodSpot"
+		decal.texture_orm = _orm
+		decal.modulate = Color(.95, .85, .85)
+		decal.albedo_mix = 1.0
+		decal.normal_fade = .3
+		decal.upper_fade = .2
+		decal.lower_fade = .2
+		decal.cull_mask = 0xFFFFF
+		decal.distance_fade_enabled = true
 	decal.size = Vector3(width, depth, width / steep)
 	decal.texture_albedo = _blots[randi() % _blots.size()]
-	decal.texture_orm = _orm
-	decal.modulate = Color(.95, .85, .85)
-	decal.albedo_mix = 1.0
-	decal.normal_fade = .3
-	decal.upper_fade = .2
-	decal.lower_fade = .2
-	decal.cull_mask = 0xFFFFF
-	decal.distance_fade_enabled = true
 	# 0.56: a spot fades with distance by its size (a 4 cm drop from 6 m, the biggest from 24 m): past that it is a pixel
 	# or less, and hundreds of them in the cluster were most of what the blood cost to draw.
 	decal.distance_fade_begin = clampf(width * 120.0, 6.0, 24.0)
 	decal.distance_fade_length = decal.distance_fade_begin * .35
 	decal.add_to_group("blood_decals")
 	var parent: Node3D = collider as Node3D if collider is RigidBody3D else self
-	parent.add_child(decal)
+	_put(decal, parent)
 	decal.global_transform = Transform3D(Basis(across, up, along), point + up * (depth * .5 - .055))
+	if pooled: decal.reset_physics_interpolation()
 	_keep_spot(decal)
 	return decal
 
 func _keep_spot(spot: Node3D) -> void:
 	_spots.append(spot)
 	if _spots.size() > MAX_SPOTS:
-		var old: Node3D = _spots.pop_front()
-		if is_instance_valid(old):
-			old.queue_free()
+		_retire(_spots.pop_front(), _spare_spots)
 
 ## A wound on `body` (at `local`, facing `out`, both in the body's own frame) goes on bleeding: `rate` drops a
 ## second at first, less as its `life` (s) runs out. With `spurt` it is an artery: it pumps.
@@ -709,10 +928,10 @@ func sever_burst(point: Vector3, out: Vector3, power: float, burst: bool) -> voi
 	for i in (5 if burst else 3):
 		var way := (out + Vector3(randf_range(-.8, .8), randf_range(-.7, .5), randf_range(-.8, .8))).normalized()
 		var reach := randf_range(1.2, 3.6)
-		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(point, point + way * reach, MASK))
+		var hit := _cast(space, point, point + way * reach)
 		if hit.is_empty():
 			var from := point + way * reach * .6
-			hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.0, MASK))
+			hit = _cast(space, from, from + Vector3.DOWN * 3.0)
 		if not hit.is_empty():
 			_splat(hit.position, hit.normal, way, randf_range(.3, .7) * sqrt(power), hit.collider)
 

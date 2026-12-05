@@ -278,8 +278,15 @@ func _window() -> void:
 ## clears the flag before and reads it after (a `path` may run several searches).
 var search_deadline := 0
 var search_aborted := false
+const HordeN := preload("res://scripts/horde_native.gd")
 
 func _search(from: Vector3, to: Vector3, limit: int) -> PackedVector3Array:
+	# 1.00: the same search in native code where it is built (scripts/horde_native.gd): the same cells, order, way back,
+	# ground read through `_floor` as here, the same deadline.
+	if HordeN.native != null: return HordeN.native.nav_search(self, from, to, limit)
+	return _search_gd(from, to, limit)
+
+func _search_gd(from: Vector3, to: Vector3, limit: int) -> PackedVector3Array:
 	last_expanded = 0
 	var result := PackedVector3Array()
 	if space == null:
@@ -341,7 +348,15 @@ func _search(from: Vector3, to: Vector3, limit: int) -> PackedVector3Array:
 		var y: float = _w_height[hi]
 		var g: float = _w_cost[hi]
 		var level := floori(y / 1.1)
+		var read := probes
 		for i in 8:
+			# (0.85: and after each cell whose ground was read for the first time: in a forest of trunks one cell's
+			# reading (a ray, a body check, the nudges) is many, and two expansions ran 6-20 ms past the time.)
+			if read != probes and search_deadline > 0:
+				read = probes
+				if Time.get_ticks_usec() > search_deadline:
+					search_aborted = true
+					return PackedVector3Array()
 			var wx: int = WX[i]
 			var wz: int = WZ[i]
 			var nx := hx + wx

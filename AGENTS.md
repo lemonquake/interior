@@ -18,6 +18,19 @@ phones is the bar for every change, not a polish pass at the end.
   hospital's lockdown shutter, stairwell fire door and third-floor hatch, Doctor Louie's door (Rip Room board), the
   Rip Room's four stair shutters (`riproom.gd` `_put_away`, colliders included). Outer Street, the hospital and the
   Rip Room hide their parts by viewpoint (`_view`).
+- **Survive the Night (0.85) is one place, far from the town.** At its start (behind its loading screen) the town, the
+  rooms and the fields are put away on every peer (`survive._put_town_away`: hidden, processing and sound off) and the
+  forest is built 4.5 km off (`forest.gd`): its ground colliders and trunks for the play area up front, what is drawn by
+  32 m chunks a slice a frame round the camera and let go of past `DROP_R`. Its meshes carry `no_range` (they keep
+  their own reach: performance.gd's ranges by size would end the forest a few tens of metres out). The way-in search
+  of the infected (`build.gd` field) runs as a job, `FIELD_BUDGET_US` a tick.
+- **Survive the Night PvP (0.88) is one place too** (`pvp.gd`, `arena_forest.gd`): the same put-away and streaming as
+  Survive, two bases 252 m apart. Its twenty survivors are sent in pvp.gd's own small packets (`net_send`: ~40 bytes each
+  unreliable, the rest reliable and only when changed), figures are made one a frame, the AI's ways come from AStarGrid2D
+  (`pvp_bots.gd`), never from zombie_nav. Every round, impact and muzzle in every mode is drawn by `gun_fx.gd` (pooled
+  MultiMeshes, no node per shot): new effects go through it. Built pieces struck, falling and put up (0.92) are drawn
+  by `build_fx.gd`: their instances moved in their own MultiMesh, dust and chips through gun_fx's `puff`, debris one
+  pooled MultiMesh a kind, at most `MAX_FALLING` pieces falling at once.
 - **Ahead is not built until it is needed.** Districts ahead are built or woken at a chapter board or just before the
   squad reaches them (`wake_ahead`, `build_outer_street`), never at the start of the run.
 - **No frame carries bulk work.** Spawns made in bulk go through `mission.later` (a few a tick); unloads are sliced
@@ -51,9 +64,16 @@ phones is the bar for every change, not a polish pass at the end.
   long parts) and `python -I tools/walk_perf.py <out>/perf_walk.jsonl` sums it up per leg with every spike and where.
   `tests/coop_perf_sweep.gd` walks the whole run (rendered, uncapped) and prints fps,
   1% low, worst frame, draw calls and where the long frames went; run it on PC (Forward+, High, 1920x1080) and in
-  phone mode (`--rendering-method gl_compatibility -- --mobile-test --render-size=1600x720 --quality=0`). Targets:
+  phone mode (`--rendering-method gl_compatibility --render-thread safe -- --mobile-test --render-size=1600x720
+  --quality=0`). Targets:
   PC median ≥ 144 fps and no frame over 25 ms; phone mode a steady 60 with no frame over 33 ms. Report the numbers
   for the places a change touches.
+- **The renderer draws on its own thread (1.00, Windows).** `project.godot` `thread_model.windows=2`; the main thread
+  queues the frame and goes on. Never ask the renderer a question in a per-frame path: a `RenderingServer` getter,
+  a `Performance` render monitor, `get_image()`, `surface_get_arrays` each wait for the render thread and take the
+  overlap away (the scaler's per-frame GPU-time read is why 0.97 measured so little). Read them a few times a
+  second, or every 30th frame in tests. OpenGL stays on one thread: phones, `--render-thread safe` with
+  `gl_compatibility` on a PC, and boot.gd's guard for a PC that falls back to OpenGL.
 - **Mission checks run every time.** `python -I tools/run_mission_suite.py` runs every squad-game test (triggers,
   debug jumps, walks, chapters, seals). A new trigger needs a line in `mission._settle` and a check in
   `tests/coop_jumps.gd`.

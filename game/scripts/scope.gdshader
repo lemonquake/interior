@@ -28,8 +28,9 @@ void fragment() {
 	float r = length(p);
 	vec2 dir = r > 0.00001 ? p / r : vec2(0.0);
 	float edge = smoothstep(radius * 0.4, radius, r);
-	float lod = blur * 3.4 + edge * edge * 2.4;
-	vec2 fringe = dir * (edge * 0.005 + blur * 0.0015) / vec2(aspect, 1.0);
+	// (0.93: sharper toward the rim than 0.29's, less colour at it: the owner could not make out what was in it.)
+	float lod = blur * 3.4 + edge * edge * 1.4;
+	vec2 fringe = dir * (edge * 0.003 + blur * 0.0015) / vec2(aspect, 1.0);
 	vec3 c;
 	c.r = textureLod(screen, uv + fringe, lod).r;
 	c.g = textureLod(screen, uv, lod).g;
@@ -42,7 +43,7 @@ void fragment() {
 		c = mix(c, soft * 0.25, clamp(blur * 1.4, 0.0, 0.8));
 	}
 	// What the glass does to the light: a little less of it, the coating's tint, darker toward the edge.
-	c *= vec3(0.95, 1.0, 0.93) * (1.0 - 0.3 * edge * edge);
+	c *= vec3(0.97, 1.0, 0.96) * (1.0 - 0.22 * edge * edge);
 	// A big objective gathers light: by night the picture is brighter than the naked eye's (and flatter).
 	c = mix(c, pow(c, vec3(0.72)), clamp(gain - 1.0, 0.0, 1.0)) * gain;
 	// The reticle (second focal plane: the same size at every power).

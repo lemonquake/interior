@@ -16,7 +16,8 @@ extends CanvasLayer
 ##           offscreen (everything his death sets off), freeze, his health set, his moves forced.
 ## Places    every known place for you or the whole squad (map jumps: the mission stays where it is and no boss comes
 ##           back; a place the run has put away is reached by building the world again at the same mission point).
-## Squad     who is in it and how they are, health and invulnerability, healthkits, the squad AI, ammunition.
+## Squad     who is in it and how they are, health and invulnerability, healthkits, the squad AI, ammunition;
+##           0.90: the tracker (every player marked through walls with how far, and a radar of them all; F7).
 ## Weapons   every weapon, rounds, grenades (0.80: infinite), the flashlight, the hut's things (the local player's own hands).
 ## Equipment 0.80: every gear piece and attachment in the game, into the bag, on the ground, worn or fitted, alone, by
 ##           body part / mount or all at once (the inventory's things; each player's own).
@@ -35,7 +36,7 @@ const C := preload("res://scripts/canal_settlement.gd")
 const NICHOLS := preload("res://scripts/nichols_property.gd")
 const W := preload("res://scripts/canal_warren.gd")
 const COOP_MISSION := preload("res://scripts/coop/mission.gd")
-const PAGES := ["Missions", "Bosses", "Places", "Squad", "Weapons", "Equipment", "Infected", "Player", "Lighting", "Stats"]
+const PAGES := ["Missions", "Bosses", "Places", "Squad", "Weapons", "Equipment", "Infected", "Player", "Lighting", "Stats", "Survive"]
 const LOG_LINES := 5
 
 var main: Node
@@ -109,6 +110,8 @@ func setup(main_node: Node) -> void:
 	_panel.visible = false
 	_dim.visible = false
 	_fit.call_deferred()
+	# 0.90: the player tracker (F7 in a squad game once this menu has been opened in this run).
+	SquadTracker.of.call_deferred(main)
 
 # ---------------------------------------------------------------- opening
 
@@ -179,6 +182,9 @@ func can_open() -> bool:
 
 func show_menu() -> void:
 	open = true
+	# 0.90: from now on F7 turns the player tracker on and off (scripts/coop/tracker.gd `armed`).
+	var tracker := SquadTracker.of(main)
+	if tracker != null: tracker.armed = true
 	_was_playing = player.playing
 	player.playing = false
 	player.release_object()
@@ -204,8 +210,10 @@ func close() -> void:
 
 ## What the menu keeps across a rewind (coop/session.gd `rewind_now`): invulnerability, the page, the log, the last jumps.
 func carry_out() -> Dictionary:
+	var t := SquadTracker.of(main)
 	return {"god": god, "page": _page, "log": _log.duplicate(), "recent": _recent.duplicate(), "history": _history.duplicate(),
-		"nades": infinite_grenades, "rarity": eq_rarity}
+		"nades": infinite_grenades, "rarity": eq_rarity,
+		"tracker": [t.marks, t.map, t.bots, t.infected] if t != null else []}
 
 func carry_in(d: Dictionary) -> void:
 	if d.is_empty():
@@ -217,6 +225,15 @@ func carry_in(d: Dictionary) -> void:
 	_log = (d.get("log", []) as Array).duplicate()
 	_recent = (d.get("recent", []) as Array).duplicate()
 	_history = (d.get("history", []) as Array).duplicate()
+	var keep: Array = d.get("tracker", [])
+	if keep.size() == 4:
+		var t := SquadTracker.of(main)
+		if t != null:
+			t.marks = bool(keep[0])
+			t.map = bool(keep[1])
+			t.bots = bool(keep[2])
+			t.infected = bool(keep[3])
+			tracker_changed()
 	_show_page(_page)
 	_draw_log()
 	_draw_recent()
@@ -368,6 +385,7 @@ func _build() -> void:
 	_player_tab(_tab("Player"))
 	_lighting_tab(_tab("Lighting"))
 	_stats_tab(_tab("Stats"))
+	_survive_tab(_tab("Survive"))
 	_found = ScrollContainer.new()
 	_found.name = "Found"
 	_found.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -511,9 +529,15 @@ func _button(text: String, press: Callable, tip := "") -> Button:
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.tooltip_text = tip
 	b.pressed.connect(func():
+		_used()
 		press.call()
 		_refresh())
 	return b
+
+## 0.94: the debug menu used during a squad game: that game earns no more rewards, for anyone in it.
+func _used() -> void:
+	var coop: Node = main.get("coop")
+	if coop != null and bool(coop.get("active")): coop.debug_used()
 
 ## The page a box is on (its ScrollContainer's name), for the finder.
 func _page_of(node: Node) -> String:
@@ -530,6 +554,7 @@ func _check(box: VBoxContainer, key: String, text: String, apply: Callable, mode
 	c.focus_mode = Control.FOCUS_NONE
 	c.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	c.toggled.connect(func(on: bool):
+		_used()
 		apply.call(on)
 		_refresh())
 	box.add_child(c)
@@ -558,6 +583,7 @@ func _slider(box: VBoxContainer, key: String, text: String, lo: float, hi: float
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(value_label)
 	s.value_changed.connect(func(v: float):
+		_used()
 		value_label.text = "%.2f" % v
 		apply.call(v))
 	_controls[key] = s
@@ -894,6 +920,7 @@ func _eq_card(grid: GridContainer, id: String, gear: bool) -> void:
 	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cell.set_item(_eq_peek(id))
 	cell.pressed.connect(func(_c: InteriorItemCell, button: int, _double: bool):
+		_used()
 		if button == MOUSE_BUTTON_LEFT: _eq_give([id], "bag")
 		elif button == MOUSE_BUTTON_RIGHT: _eq_give([id], "ground")
 		cell.flash = 1.0
@@ -1283,7 +1310,7 @@ func _local_command(text: String) -> bool:
 	for i in range(1, words.size()): rest.append(words[i].to_lower())
 	match cmd:
 		"help", "?":
-			log_line("Here: item <name> [drop|wear|fit] [common|uncommon|rare|legendary]  |  items <all|attachments|gear|head|body|shoulder|lower|feet|optic|muzzle|under|mag|stock> [drop]  |  bag clear|empty  |  nades inf|off|<n>")
+			log_line("Here: item <name> [drop|wear|fit] [common|uncommon|rare|legendary]  |  items <all|attachments|gear|head|body|shoulder|lower|feet|optic|muzzle|under|mag|stock> [drop]  |  bag clear|empty  |  nades inf|off|<n>  |  tracker [on|off|marks|map|bots|infected]")
 			return false
 		"item":
 			var where := "bag"
@@ -1328,6 +1355,24 @@ func _local_command(text: String) -> bool:
 			else:
 				var inv := InteriorInventory.current
 				show_reply("Bag %d / %d  ·  bag clear | bag all (and what is worn and fitted)" % [inv.count() if inv != null else 0, InteriorItems.BAG_SIZE])
+			return true
+		"tracker", "esp", "maphack":
+			var t := _tracker()
+			var what := str(rest[0]) if not rest.is_empty() else ""
+			if t == null or t.session() == null:
+				show_reply("The tracker is for squad games.")
+				return true
+			match what:
+				"on": _tracker_set(true)
+				"off": _tracker_set(false)
+				"marks": t.set_marks(not t.marks)
+				"map", "radar": t.set_map(not t.map)
+				"bots", "ai": t.bots = not t.bots
+				"infected", "zombies": t.infected = not t.infected
+				"": t.toggle()
+				_: show_reply("tracker [on | off | marks | map | bots | infected]")
+			tracker_changed()
+			show_reply("Tracker: marks %s, map %s, AI %s, infected %s" % ["on" if t.marks else "off", "on" if t.map else "off", "on" if t.bots else "off", "on" if t.infected else "off"])
 			return true
 		"nades", "grenades":
 			var what := str(rest[0]) if not rest.is_empty() else ""
@@ -1700,6 +1745,7 @@ func _run_console() -> void:
 	if _history.size() > 30:
 		_history.resize(30)
 	_history_i = -1
+	_used()
 	log_line("> " + text)
 	# (0.80: the inventory's and the grenades' commands are this game's own; the rest go to the host.)
 	if not _local_command(text):
@@ -1887,6 +1933,32 @@ func _squad_tab(box: VBoxContainer) -> void:
 	_buttons(box, [["Add AI squadmate", func(): _coop("add")], ["Fill squad with AI", func(): _coop("fill")], ["Remove AI", func(): _coop("remove")]], "coop")
 	_buttons(box, [["Team: full ammo", func(): _coop("ammo")], ["Bring the squad to me", func(): _coop("cmd:squad")]], "coop")
 	_note(box, "The squad AI follow the nearest player, cover them, give ground, reload, call things out and take orders from the voice menu (~ in a co-op game).", "coop")
+	# 0.90: every player in the game, wherever they are (scripts/coop/tracker.gd).
+	_section(box, "Tracker", "coop")
+	_check(box, "tracker_marks", "Mark every player through walls (name, distance, health)", func(on: bool): _tracker().set_marks(on), "coop")
+	_check(box, "tracker_map", "Radar of every player (fitted to the farthest)", func(on: bool): _tracker().set_map(on), "coop")
+	_check(box, "tracker_bots", "AI players too", func(on: bool): _tracker().bots = on, "coop").set_pressed_no_signal(true)
+	_check(box, "tracker_infected", "The infected on the radar", func(on: bool): _tracker().infected = on, "coop")
+	_buttons(box, [["Tracker on", func(): _tracker_set(true)], ["Tracker off", func(): _tracker_set(false)]], "coop")
+	_note(box, "F7 turns the tracker on and off in a squad game (once this menu has been opened); `tracker` in the command line too. It draws only what this computer already has: nothing is sent to the others.", "coop")
+
+func _tracker() -> SquadTracker:
+	return SquadTracker.of(main)
+
+func _tracker_set(on: bool) -> void:
+	var t := _tracker()
+	if t == null: return
+	t.marks = on
+	t.map = on
+	t._settled()
+
+## The tracker was switched (here, F7 or the command line): the boxes follow.
+func tracker_changed() -> void:
+	var t := _tracker()
+	if t == null: return
+	for pair: Array in [["tracker_marks", t.marks], ["tracker_map", t.map], ["tracker_bots", t.bots], ["tracker_infected", t.infected]]:
+		var c := _controls.get(pair[0]) as CheckBox
+		if c != null: c.set_pressed_no_signal(bool(pair[1]))
 
 func _refresh_roster() -> void:
 	if _roster == null or not _coop_live():
@@ -1952,6 +2024,42 @@ func _set_readout(on: bool) -> void:
 
 # ---------------------------------------------------------------- 0.71: stats
 
+## 0.85: Survive the Night (host): pieces, materials, the chest, the night, a stress test. The live counts (infected,
+## corpses, parts, blood, pickups, structures) are on the Stats page.
+func _survive_tab(box: VBoxContainer) -> void:
+	_note(box, "Start a Survive the Night game (Multiplayer, GAME: SURVIVE THE NIGHT) for these.", "solo")
+	_section(box, "Wall pieces", "coop")
+	var mine: Array = []
+	for t in ["wall", "half", "corner", "low", "sandbag", "slotted", "palisade", "reinforced", "stone", "iron", "gate", "floor", "support", "stairs", "ladder", "sentry", "spikes", "floodlight"]:
+		mine.append(["+5 %s" % t, func(): _coop("sv:walls %s 5 me" % t), "Adds five to your own pieces"])
+	_buttons(box, mine.slice(0, 6), "coop")
+	_buttons(box, mine.slice(6, 12), "coop")
+	_buttons(box, mine.slice(12), "coop")
+	_buttons(box, [["+10 of each to the squad", _survive_squad_pieces, "Every squad member, human and AI"],
+		["Infinite pieces on / off", func(): _coop("sv:infinite"), "Placing takes nothing from anyone's pieces"]], "coop")
+	_section(box, "Materials and the Ammo Chest", "coop")
+	_buttons(box, [["+20 of every material", func(): _coop("sv:mats 20"), "To you and to the Materializer"],
+		["Refill the Ammo Chest", func(): _coop("sv:chest")]], "coop")
+	_section(box, "The night", "coop")
+	_buttons(box, [["Skip to dusk", func(): _coop("sv:dusk"), "Starts the next wave now"], ["Skip to dawn", func(): _coop("sv:dawn"), "Ends the night; what is left of the wave falls"],
+		["All infected down", func(): _coop("sv:clear")]], "coop")
+	_buttons(box, [["Wave 2", func(): _coop("sv:wave 2")], ["Wave 3", func(): _coop("sv:wave 3")], ["Wave 5", func(): _coop("sv:wave 5")], ["Wave 6 (boss)", func(): _coop("sv:wave 6")],
+		["Wave 9", func(): _coop("sv:wave 9")], ["Wave 10", func(): _coop("sv:wave 10")]], "coop")
+	_section(box, "The wave's own", "coop")
+	_buttons(box, [["Titan", func(): _coop("sv:titan"), "One 14 m ahead of you"], ["Doctor Lucky", func(): _coop("sv:lucky"), "14 m ahead of you"],
+		["3 Armored", func(): _coop("sv:armored 3")], ["3 Jumpers", func(): _coop("sv:jumper 3")], ["Supply drop", func(): _coop("sv:drop"), "A crate comes down out past the walls"]], "coop")
+	_buttons(box, [["3 Iron Helmets", func(): _coop("sv:iron 3")], ["3 Climbers", func(): _coop("sv:climber 3")], ["2 Chargers", func(): _coop("sv:charger 2")],
+		["3 Burrowers", func(): _coop("sv:burrower 3")], ["3 Breakers", func(): _coop("sv:breaker 3")]], "coop")
+	_buttons(box, [["Flyer swarm", func(): _coop("sv:swarm"), "16 m ahead of you"], ["Boss Flyer", func(): _coop("sv:bossflyer"), "14 m ahead of you"],
+		["3 Shades", func(): _coop("sv:shade 3")], ["2 Hurlers", func(): _coop("sv:hurler 2")]], "coop")
+	_section(box, "Stress test", "coop")
+	_buttons(box, [["20 at once", func(): _coop("sv:stress 20")], ["40 at once", func(): _coop("sv:stress 40")], ["80 at once", func(): _coop("sv:stress 80")]], "coop")
+	_note(box, "A night with this many infected on their feet at a time (the counts are on the Stats page).", "coop")
+
+func _survive_squad_pieces() -> void:
+	for t in ["wall", "half", "corner", "low", "sandbag", "slotted", "palisade", "reinforced", "stone", "iron", "gate", "floor", "support", "stairs", "ladder", "sentry", "spikes", "floodlight"]:
+		_coop("sv:walls %s 10 squad" % t)
+
 func _stats_tab(box: VBoxContainer) -> void:
 	_section(box, "This frame")
 	_stats = SleepType.label("", SleepType.mono(), 14, SleepType.BONE)
@@ -1982,6 +2090,9 @@ func _refresh_stats() -> void:
 		lines.append("stage %d    point %s    infected %d    bodies %d    lying %d" % [m.stage, _point, m.enemies.size(), m.corpses.size(), m.victims.size()])
 		lines.append("spawns waiting %d    unloading %s    put away %d    keep all %s" % [m._later.size(), str(m.unloading()), m.kept.size(), str(m.keep_all)])
 		lines.append("chapters loaded %s" % str(main.coop.chapters_loaded.keys()))
+		if m.has_method("survive_stats"):
+			lines.append("")
+			lines.append_array(m.survive_stats())
 	_stats.text = "\n".join(lines)
 
 # ---------------------------------------------------------------- co-op actions
@@ -2006,6 +2117,12 @@ func coop_as(id: int, what: String, ahead: Vector3) -> void:
 		return
 	var m: Node = coop.mission
 	# 0.49: the Missions page and the command line (mission.debug_command): the reply goes back to whoever asked.
+	# 0.85: Survive the Night's page (mission survive_debug).
+	if what.begins_with("sv:"):
+		var said: String = m.survive_debug(id, what.trim_prefix("sv:")) if m.has_method("survive_debug") else "Debug: only in a Survive the Night game"
+		if said != "":
+			coop.personal(id, said)
+		return
 	if what.begins_with("cmd:"):
 		# (0.78: `true`: a jump across chapters steps a stage a frame behind the jump screen.)
 		var reply: String = m.debug_command(id, what.trim_prefix("cmd:"), true)

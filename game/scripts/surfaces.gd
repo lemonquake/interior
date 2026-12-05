@@ -104,6 +104,9 @@ static func grab_banned(p: Vector3) -> bool:
 
 ## A ray against `mask` that goes on through the unseen walls. Returns the hit, or {}.
 static func seen_ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, mask: int, exclude: Array[RID] = []) -> Dictionary:
+	# 0.97: the living near the line put their hit boxes where they are drawn first (InteriorZombie.lazy_hits).
+	if mask & InteriorZombie.HITBOX and InteriorZombie.lazy_hits:
+		InteriorZombie.hits_near_line(space, from, to)
 	var start := from
 	for i in 8:
 		var query := PhysicsRayQueryParameters3D.create(start, to, mask)

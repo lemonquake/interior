@@ -27,6 +27,23 @@ const OUTFITS := [
 	["raincoat", "Yellow Raincoat"],
 	["camo", "Woodland Camo"],
 	["office", "Shirt & Necktie"],
+	# 0.89: the Sleepy Store's (game/assets/store/catalog.json; asset_for falls back to the survivor when a file is missing).
+	["scrubs", "Hospital Scrubs"],
+	["security", "Security Guard Uniform"],
+	["tracksuit", "Track Suit"],
+	["denim_jacket", "Denim Jacket"],
+	["batik", "Batik Shirt"],
+	["floral", "Floral Shirt"],
+	["pyjamas", "Pyjamas"],
+	["hivis_shirt", "Hi-Vis Work Shirt"],
+	["school_uniform", "School Uniform"],
+	["pinstripe", "Pinstripe Suit"],
+	["black_tactical", "Black Tactical"],
+	["urban_camo", "Urban Camo"],
+	["tactical_blood", "Tactical Vest, Bloodied"],
+	["raincoat_blood", "Yellow Raincoat, Bloodied"],
+	["doctor_blood", "Clinic Lab Coat, Bloodied"],
+	["barong_blood", "Barong Tagalog, Bloodied"],
 ]
 const HAIRSTYLES := [
 	["default", "Default Hair"],
@@ -58,6 +75,13 @@ const HAIR_COLORS := [
 	["Silver Grey", Color(0.74, 0.75, 0.78)],
 	["Bleached White", Color(0.92, 0.91, 0.88)],
 	["Midnight Blue", Color(0.14, 0.22, 0.44)],
+	# 0.89: the Sleepy Store's.
+	["Crimson", Color(0.55, 0.05, 0.07)],
+	["Copper", Color(0.72, 0.33, 0.12)],
+	["Emerald", Color(0.07, 0.36, 0.20)],
+	["Violet", Color(0.34, 0.14, 0.50)],
+	["Rose", Color(0.80, 0.36, 0.46)],
+	["Teal", Color(0.08, 0.40, 0.44)],
 ]
 const DEFAULT_HAIR := {
 	"Alex": "textured_crop",
@@ -102,6 +126,13 @@ var vault_to := Vector3.ZERO
 var anim_name := "idle"
 var caption: Label3D
 var speed := 2.3
+## 0.86: how close it must be to strike, and the pause between its blows (Survive the Night's Titan reaches far and
+## swings slowly; everyone else as before).
+var reach := 1.32
+var attack_gap := 3.3
+## 0.86: how fast its clips play (the Titan's at a third: a man's stride at four times the size); its blows' timing
+## follows.
+var anim_rate := 1.0
 var asleep := false
 var stalled := 0.0
 ## 0.40: hit boxes, the ragdoll, and what the last rounds did.
@@ -112,6 +143,22 @@ var skeleton: Skeleton3D
 var sim: PhysicalBoneSimulator3D
 var bodies := {}
 var dead := false
+## 0.97 (swarms): hit boxes told where they are when asked (InteriorZombie.lazy_hits; `set_lazy_hits`).
+var _hits_lazy := false
+var _hits_ask := false            # decided on its first drawn frame, once its size is set
+var _hits_awake := 0              # ms: until then its hit boxes follow every move and pose as before
+var _hits_keep := false           # a crater on a hit box, a wound bleeding from one: the simulator never rests
+const HITS_AWAKE_MS := 1500
+const HITS_PARK := Vector3(0, -6000, 0)
+## 0.98 (the horde): drawn from the baked clips while nothing needs its skeleton (scripts/crowd/crowd_body.gd): no
+## AnimationPlayer, no Skeleton3D, no skin worked out for it; its hit boxes put where the drawn body is when asked.
+## Survive the Night's infected whose hit boxes are lazy (`_crowd_try`, on their first drawn frame). Null: drawn whole.
+var crowd = null
+var crowd_ok := true                # (tests: false keeps one whole beside a crowd one to compare)
+var _told_key := -1
+var _told_at := Transform3D()
+const CROWD_BODY := preload("res://scripts/crowd/crowd_body.gd")
+const CROWD_ANIM := preload("res://scripts/crowd/crowd_anim.gd")
 var shove := Vector3.ZERO
 var stun := 0.0
 var stun_clip := ""
@@ -124,8 +171,10 @@ var flinch_until := 0.0
 var anim_step := 1
 var _manual := false
 var _anim_acc := 0.0
-var _anim_phase := randi()%4
 var _lod_wait := randf()*.3
+## 0.97: other clips on this figure posed on its own clock (the Flyer's wings, stalkers.gd): advanced by the same time
+## whenever its pose is, run by themselves whenever it runs by itself (`add_rig`).
+var _rigs: Array[AnimationPlayer] = []
 var _meshes: Array[GeometryInstance3D] = []
 var _seen_at := Vector3.ZERO
 var _seen_velocity := Vector3.ZERO
@@ -266,12 +315,16 @@ func setup(asset: String, at: Vector3, title: String, is_infected := false) -> v
 	if infected and skeleton!=null:
 		# The same bodies the solo infected are hit on and fall as: rounds from any gun land on them.
 		sim = InteriorZombie.build_ragdoll(skeleton,self,bodies,HIT_BONES)
+		_hits_ask = InteriorZombie.lazy_hits
 		_sever_mod = InteriorZombieGore.Sever.new()
 		_sever_mod.name = "Severed"
 		skeleton.add_child(_sever_mod)
 		for mesh in model.find_children("*","MeshInstance3D",true,false):
 			(mesh as MeshInstance3D).layers = 1 | 2 | InteriorZombie.RENDER_LAYER
-	for mesh in model.find_children("*","GeometryInstance3D",true,false): _meshes.append(mesh)
+	for mesh in model.find_children("*","GeometryInstance3D",true,false):
+		_meshes.append(mesh)
+		if _skin==null and mesh is MeshInstance3D and (mesh as MeshInstance3D).skin!=null and mesh.get_parent()==skeleton: _skin = (mesh as MeshInstance3D).skin
+	_share_skins(_meshes)
 	if not "--no-figure-lod" in OS.get_cmdline_user_args(): _drive_by_hand(true)
 	voice.unit_size = 3.5
 	voice.max_distance = 34
@@ -305,6 +358,8 @@ static func asset_for(who: String, outfit: String) -> String:
 func apply_hair(hair_style: String, hair_color_idx: int, who := "Alex") -> void:
 	if skeleton == null:
 		return
+	# (0.98: a new look on its skeleton: drawn whole.)
+	if crowd!=null: _crowd_leave("look")
 	if is_instance_valid(_custom_hair):
 		_meshes.erase(_custom_hair)
 		_custom_hair.queue_free()
@@ -352,19 +407,94 @@ func apply_hair(hair_style: String, hair_color_idx: int, who := "Alex") -> void:
 				hmesh.set_surface_override_material(0, copy)
 		_custom_hair = hmesh
 		_meshes.append(hmesh)
+		_share_skins([hmesh])
 	tmp.free()
+
+## 0.91: a piece skinned to the same binds as the body (the hair, the gear, the cosmetics, the bands: the same rig)
+## takes the body's own skin, so each figure is one skeleton to the renderer: its bones sent once a pose, not once for
+## every piece it wears (four or five times a figure, every frame).
+var _skin: Skin
+static var _skin_match := {}
+func _share_skins(meshes: Array) -> void:
+	if _skin==null: return
+	for mi in meshes:
+		if not (mi is MeshInstance3D) or not is_instance_valid(mi): continue
+		var m := mi as MeshInstance3D
+		if m.skin==null or m.skin==_skin: continue
+		if not (m.get_parent()==skeleton and m.transform.is_equal_approx(Transform3D.IDENTITY)): continue
+		var key := "%d:%d"%[m.skin.get_instance_id(),_skin.get_instance_id()]
+		if not _skin_match.has(key): _skin_match[key] = _same_binds(m.skin,_skin)
+		if _skin_match[key]: m.skin = _skin
+
+static func _same_binds(a: Skin, b: Skin) -> bool:
+	if a.get_bind_count()!=b.get_bind_count(): return false
+	for i in a.get_bind_count():
+		if a.get_bind_name(i)!=b.get_bind_name(i) or a.get_bind_bone(i)!=b.get_bind_bone(i): return false
+		if not a.get_bind_pose(i).is_equal_approx(b.get_bind_pose(i)): return false
+	return true
 
 ## 0.78: the gear it wears (the five slots' ids, "" for none; scripts/inventory/gear_dress.gd) and the black backpack
 ## every survivor carries. Dressed again only when it changes.
 var gear_sig := "?"
 func apply_gear(ids: Array, backpack := true) -> void:
 	if skeleton==null: return
+	# (0.91: the same list as last time, asked every tick: no signature built.)
+	if gear_sig!="?" and backpack==_gear_bp and ids==_gear_ids: return
 	var sig := ",".join(PackedStringArray(ids.map(func(v): return str(v))))+("+" if backpack else "")
-	if sig==gear_sig: return
+	_gear_bp = backpack
+	if sig==gear_sig:
+		_gear_ids = ids.duplicate()
+		return
 	gear_sig = sig
+	_gear_ids = ids.duplicate()
+	_gear_ver += 1
+	# (0.98: gear dressed on its skeleton: drawn whole.)
+	if crowd!=null: _crowd_leave("look")
 	for m in skeleton.get_meta(InteriorGearDress.META,[]): _meshes.erase(m)
-	for m in InteriorGearDress.dress(skeleton,ids,backpack): _meshes.append(m)
+	var dressed := InteriorGearDress.dress(skeleton,ids,backpack)
+	for m in dressed: _meshes.append(m)
+	_share_skins(dressed)
 	quiet_small_shadows(skeleton,.22)
+	if _cos_head!="" or _cos_face!="":
+		cos_sig = "?"
+		apply_cosmetics(_cos_head,_cos_face)
+
+## 0.89: the headwear and face piece the player picked in their profile (scripts/account/cosmetics.gd). A helmet or hat
+## taken up in a game (gear) is worn over it: the headwear goes while one is on.
+var cos_sig := "?"
+var _gear_ids: Array = []
+var _gear_bp := true
+var _gear_ver := 0
+var _cos_ver := -1
+var _cos_head := ""
+var _cos_face := ""
+func apply_cosmetics(head: String, face: String) -> void:
+	# (0.91: nothing new since the last time: asked every tick.)
+	if cos_sig!="?" and head==_cos_head and face==_cos_face and _cos_ver==_gear_ver: return
+	_cos_head = head
+	_cos_face = face
+	if skeleton==null: return
+	_cos_ver = _gear_ver
+	var helmet := false
+	for id in _gear_ids:
+		var g := str(id)
+		if g!="" and InteriorItems.GEAR.has(g) and str(InteriorItems.GEAR[g].slot)=="head": helmet = true
+	var h := "" if helmet else head
+	var sig := h+"|"+face
+	if sig==cos_sig: return
+	cos_sig = sig
+	if crowd!=null: _crowd_leave("look")
+	for m in skeleton.get_meta(SleepCosmetics.META,[]): _meshes.erase(m)
+	var worn := SleepCosmetics.dress(skeleton,h,face)
+	for m in worn: _meshes.append(m)
+	_share_skins(worn)
+	quiet_small_shadows(skeleton,.22)
+
+## 0.89: a player's whole look from their profile (outfit is the scene setup() was given): hair, colour, pieces.
+func apply_look(look: Dictionary, who: String) -> void:
+	apply_hair(str(look.get("hair","default")),int(look.get("hair_color",0)),who)
+	cos_sig = "?"
+	apply_cosmetics(str(look.get("head","")),str(look.get("face","")))
 
 ## 0.81: the shadow budget for what a survivor carries and wears (scripts/coop/stream_ring.gd keeps the world's): a
 ## piece shorter than `under` metres (or, `of_whole`, than that share of the whole thing's longest side) throws no
@@ -468,7 +598,8 @@ func shots_fired(n: int) -> void:
 	_shots_due = mini(_shots_due+n,8)
 
 func sound(stream: AudioStream, volume := -8.0) -> void:
-	voice.stream = stream
+	# (0.91: a short one as samples, scripts/quick_sound.gd: every shot a figure fired set up an Ogg decoder.)
+	voice.stream = InteriorQuickSound.of(stream)
 	voice.volume_db = volume
 	voice.pitch_scale = randf_range(.91,1.07)
 	voice.play()
@@ -514,6 +645,12 @@ func fire_flash(rifle: bool) -> void:
 		flash.global_position = carried.global_transform*muzzle
 		flash.light_energy *= heat
 	flash_time = .05
+	# 0.88: the muzzle's flame, sparks and smoke, and the report near and far (scripts/gun_fx.gd).
+	var gfx := InteriorGunFx.of(session.main) if session!=null and session.get("main")!=null else null
+	if gfx!=null and held_id!="":
+		var out_at: Vector3 = flash.global_position if carried!=null and not gun_kit.is_empty() else global_position+Vector3.UP*1.35
+		gfx.shot(out_at,-global_basis.z,held_id,InteriorGunFx.figures(held_id) if not bool(gun_kit.get("quiet",false)) else {"volume":1.0})
+		return
 	var pitch := float(squad_pose.spec.get("pitch",1.0)) if squad_pose!=null else 1.0
 	sound(preload("res://assets/audio/sfx/gun_shot.ogg"),(-2.0 if rifle else -5.0)+(2.0 if big>1.3 else 0.0))
 	voice.pitch_scale = clampf(pitch*randf_range(.95,1.05)*(1.15 if rifle else 1.0),.45,1.6)
@@ -660,13 +797,19 @@ func pose(clip: String) -> void:
 	if Time.get_ticks_msec()<flinch_until and clip!=stun_clip: return
 	var fresh := anim_name!=clip
 	anim_name = clip
+	if crowd!=null:
+		if crowd.current()==clip or crowd.play(clip): return
+		_crowd_leave("clip")
 	if clips.current_animation != clip and clips.has_animation(clip):
 		clips.play(clip)
 		# (A blow starts at its beginning: the clip the last one ended on is not carried on from where it stopped.)
 		if fresh and (clip.begins_with("atk_") or clip.begins_with("bz_") or clip.begins_with("dual")): clips.seek(0.0,not _manual)
 
 ## 0.40: where the host says it is now. Two updates apart give how fast it goes, carried on between them.
-func follow(at: Vector3, yaw: float) -> void:
+## `host_t` (0.94): when the host had it there, on its clock (NetClock): kept with the last few, and drawn between
+## them a little behind the newest. Without one (or before two have come), the old way: chased and led a little.
+func follow(at: Vector3, yaw: float, host_t := -1.0) -> void:
+	if host_t>=0.0: _sample(at,yaw,host_t)
 	var now := Time.get_ticks_msec()/1000.0
 	if _last_goal_at>0.0:
 		var gap := now-_last_goal_at
@@ -686,11 +829,23 @@ func _drive_by_hand(on: bool) -> void:
 	if on==_manual or clips==null: return
 	_manual = on
 	clips.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if on else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	for r in _rigs: r.callback_mode_process = clips.callback_mode_process
 	if skeleton!=null:
 		skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL if on else Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_IDLE
 	_anim_acc = 0.0
 
+## 0.91: how many times a second the pose is worked out, by how big the figure is on the screen (its distance over the
+## lens's zoom: through a 4x scope it counts four times nearer) and whether it is in view at all, not by frames (at 200
+## frames a second a figure 40 m off was posed 67 times a second, and one behind the camera 50). Near and in view: every
+## frame. Each time, its hit boxes (the bodies on its bones) take the new pose; they go wherever the figure goes between.
+const POSE_HZ := [0.0, 60.0, 40.0, 24.0, 15.0]
+var _pose_due := randf()*.05
+
 func _animate(delta: float) -> void:
+	# 0.98: drawn from the bake: nothing to pose here; a rate set on its clips (a Charger's charge) carried over.
+	if crowd!=null:
+		if clips.speed_scale!=crowd.rate: crowd.set_rate(clips.speed_scale)
+		return
 	# 0.51: not drawn (another floor of the school): the pose waits until it is.
 	if not visible:
 		_anim_acc = minf(_anim_acc+delta,.3)
@@ -700,16 +855,27 @@ func _animate(delta: float) -> void:
 		_lod_wait = .25
 		var camera := get_viewport().get_camera_3d()
 		if camera!=null:
-			var d := camera.global_position.distance_to(global_position)
-			var seen := not camera.is_position_behind(global_position+Vector3.UP) or d<4.0
-			anim_step = 1 if d<14.0 and seen else (2 if d<28.0 and seen else (3 if d<50.0 else 4))
+			var zoom := maxf(.7673/maxf(tan(deg_to_rad(camera.fov)*.5),.02),1.0)
+			var d := camera.global_position.distance_to(global_position)/zoom
+			var seen := d<4.0 or camera.is_position_in_frustum(global_position+Vector3.UP) or camera.is_position_in_frustum(global_position+Vector3.UP*.2) or camera.is_position_in_frustum(global_position+Vector3.UP*1.8)
+			anim_step = (0 if d<14.0 else (1 if d<28.0 else (2 if d<50.0 else 3))) if seen else 4
 	_anim_acc += delta
-	if (Engine.get_process_frames()+_anim_phase)%anim_step!=0: return
+	if anim_step>0:
+		_pose_due -= delta
+		if _pose_due>0.0: return
+		_pose_due = maxf(_pose_due+1.0/float(POSE_HZ[anim_step]),0.0)
 	clips.advance(_anim_acc)
 	if skeleton!=null: skeleton.advance(_anim_acc)
+	for r in _rigs: r.advance(_anim_acc)
 	_anim_acc = 0.0
 
+## 0.97: clips `rig` posed with this figure from now on (by hand with it, by themselves when it is).
+func add_rig(rig: AnimationPlayer) -> void:
+	_rigs.append(rig)
+	rig.callback_mode_process = clips.callback_mode_process if clips!=null else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+
 func _process(delta: float) -> void:
+	if _hits_ask or _hits_awake>0: _hits_tick()
 	if flash!=null and flash.visible:
 		flash_time -= delta
 		if flash_time<=0:
@@ -730,9 +896,53 @@ func _process(delta: float) -> void:
 	if physics_interpolation_mode!=Node.PHYSICS_INTERPOLATION_MODE_OFF:
 		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	goal_age += delta
+	if _samples.size()>=2 and NetClock.ok:
+		# 0.94: where the host had it at the moment drawn (NetClock.DELAY behind its newest word), between the two
+		# samples either side; the small chase left only takes up corrections.
+		var at: Array = _sample_at(NetClock.render_t())
+		position = position.lerp(at[0],1.0-exp(-45*delta))
+		rotation.y = lerp_angle(rotation.y,float(at[1]),1.0-exp(-30*delta))
+		return
 	var ahead := goal+goal_velocity*minf(goal_age,.12)
 	position = position.lerp(ahead,1.0-exp(-18*delta))
 	rotation.y = lerp_angle(rotation.y,goal_yaw,1.0-exp(-14*delta))
+
+## 0.94: the host's last few words on where this is: [host seconds, place, yaw], oldest first.
+var _samples: Array = []
+const SAMPLES := 10
+
+func newest_t() -> float: return float(_samples[-1][0]) if not _samples.is_empty() else -1.0
+
+func _sample(at: Vector3, yaw: float, host_t: float) -> void:
+	if not _samples.is_empty():
+		var last: Array = _samples[-1]
+		if host_t<=float(last[0]):
+			# An older one come late is left out; a clock gone back a long way (a new game) starts again.
+			if host_t<float(last[0])-1.0: _samples.clear()
+			else: return
+		# A jump (a teleport, a respawn): drawn there at once, not slid across.
+		elif at.distance_to(last[1])>4.0: _samples.clear()
+	_samples.append([host_t,at,yaw])
+	if _samples.size()>SAMPLES: _samples.pop_front()
+
+## Place and yaw at host time `t`: between the samples either side; past the newest, on along its way a little
+## (at most .15 s, then held); before the oldest, the oldest.
+func _sample_at(t: float) -> Array:
+	var n := _samples.size()
+	var first: Array = _samples[0]
+	if t<=float(first[0]): return [first[1],float(first[2])]
+	var last: Array = _samples[n-1]
+	if t<=float(last[0]):
+		for i in range(n-1,0,-1):
+			var a: Array = _samples[i-1]
+			if t>=float(a[0]):
+				var b: Array = _samples[i]
+				var k := clampf((t-float(a[0]))/maxf(float(b[0])-float(a[0]),.001),0.0,1.0)
+				return [(a[1] as Vector3).lerp(b[1],k),lerp_angle(float(a[2]),float(b[2]),k)]
+	var prev: Array = _samples[n-2]
+	var v: Vector3 = ((last[1] as Vector3)-(prev[1] as Vector3))/maxf(float(last[0])-float(prev[0]),.001)
+	if v.length()>9.0: v = Vector3.ZERO
+	return [(last[1] as Vector3)+v*minf(t-float(last[0]),.15),float(last[2])]
 
 func _physics_process(delta: float) -> void:
 	# The dead stay ragdolls for good: every body keeps its physics (rounds and feet still move them).
@@ -748,12 +958,120 @@ func hit_rids() -> Array[RID]:
 	for body: PhysicalBone3D in bodies.values(): out.append(body.get_rid())
 	return out
 
-func alive() -> bool: return infected and not dead
+func alive() -> bool: return (infected or fighter) and not dead
+
+## 0.88 (Survive the Night PvP): a survivor rounds land on: the infected's own hit boxes, on their own body; who they are
+## on the team table; nothing is decided here (the host weighs the hit).
+var fighter := false
+var member_id := 0
+var fighter_marks: Array = []
+func arm(id: int) -> void:
+	if fighter or skeleton==null: return
+	fighter = true
+	member_id = id
+	sim = InteriorZombie.build_ragdoll(skeleton,self,bodies,HIT_BONES)
+	_hits_ask = InteriorZombie.lazy_hits
+	# (0.97: a survivor's own pose (squad_pose) comes before the simulator in its skeleton: it keeps the simulator on.)
+	_hits_keep = true
+	# (A limb can come off one of them once they are down.)
+	_sever_mod = InteriorZombieGore.Sever.new()
+	_sever_mod.name = "Severed"
+	skeleton.add_child(_sever_mod)
+	for mesh in _meshes:
+		if mesh is MeshInstance3D and (mesh as MeshInstance3D).skin!=null: (mesh as MeshInstance3D).layers = 1 | 2 | InteriorZombie.RENDER_LAYER
+
+## The side's colours: a band round both upper arms and one round the head, in the team's own cloth.
+## 0.91: the three bands are one small mesh skinned to those three bones (the same rings, where they were), drawn once a
+## figure with one material a side: three meshes on three bone attachments each, a material each figure, were most of
+## a millisecond of every frame in a 12 v 12 match. A limb taken off takes its band with it, as before.
+static var _band_mats := {}
+func wear_band(colour: Color) -> void:
+	if skeleton==null: return
+	for old in fighter_marks:
+		if is_instance_valid(old): old.queue_free()
+	fighter_marks.clear()
+	var m: StandardMaterial3D = _band_mats.get(colour.to_html())
+	if m==null:
+		m = StandardMaterial3D.new()
+		m.albedo_color = colour
+		m.roughness = .85
+		m.emission_enabled = true
+		m.emission = colour
+		m.emission_energy_multiplier = .12
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_band_mats[colour.to_html()] = m
+	var verts := PackedVector3Array()
+	var nrms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var bones := PackedInt32Array()
+	var weights := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	# (On the body's own skin when it binds those bones; else on a skin of their own.)
+	var skin := Skin.new()
+	var own := true
+	if _skin!=null:
+		var found := 0
+		for i in _skin.get_bind_count():
+			if str(_skin.get_bind_name(i)) in ["upper_arm.L","upper_arm.R","head"]: found += 1
+		if found==3:
+			skin = _skin
+			own = false
+	var seg := 14
+	# (The arms' are a little wider than the three rings were: on the arm itself, as the skin is, they sat inside the
+	# sleeve; on the attachments they had stood off the arm, held up to the gun.)
+	for spec in [["upper_arm.L",.08,.075,.13],["upper_arm.R",.08,.075,.13],["head",.117,.036,.118]]:
+		var bi := skeleton.find_bone(str(spec[0]))
+		if bi<0: continue
+		var rest := skeleton.get_bone_global_rest(bi)
+		var bind := -1
+		if own:
+			bind = skin.get_bind_count()
+			skin.add_named_bind(str(spec[0]),rest.affine_inverse())
+		else:
+			for i in skin.get_bind_count():
+				if str(skin.get_bind_name(i))==str(spec[0]): bind = i
+			rest = skin.get_bind_pose(bind).affine_inverse()
+		var r := float(spec[1])
+		var h := float(spec[2])
+		var y := float(spec[3])
+		var base := verts.size()
+		for k in seg+1:
+			var a := TAU*k/seg
+			var n := Vector3(sin(a),0,cos(a))
+			for top in [false,true]:
+				verts.append(rest*Vector3(n.x*r,y+(h*.5 if top else -h*.5),n.z*r))
+				nrms.append((rest.basis*n).normalized())
+				uvs.append(Vector2(float(k)/seg,0.0 if top else 1.0))
+				bones.append_array([bind,0,0,0])
+				weights.append_array([1.0,0.0,0.0,0.0])
+		for k in seg:
+			var q := base+k*2
+			idx.append_array([q,q+2,q+1,q+1,q+2,q+3])
+	if verts.is_empty(): return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = nrms
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_BONES] = bones
+	arr[Mesh.ARRAY_WEIGHTS] = weights
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	var ring := MeshInstance3D.new()
+	ring.name = "Bands"
+	ring.mesh = mesh
+	ring.skin = skin
+	ring.material_override = m
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	skeleton.add_child(ring)
+	ring.skeleton = ring.get_path_to(skeleton)
+	fighter_marks.append(ring)
 
 ## The local gun's round landed on `body` (scripts/gun.gd `_land`). Blood and the jerk now, on this peer; the host
 ## decides what the hit does.
 func shot(body: Node, point: Vector3, dir: Vector3, damage: float, knock: float, _weapon: String, _sever := -1.0) -> void:
-	if not infected: return
+	if not infected and not fighter: return
 	if not is_instance_valid(body) or not is_inside_tree(): return
 	var bone := str(body.get_meta("bone","chest"))
 	var way := dir.normalized()
@@ -764,8 +1082,18 @@ func shot(body: Node, point: Vector3, dir: Vector3, damage: float, knock: float,
 		bleed(body as Node3D,point,way,dealt*.5,false)
 		# 0.41: the dead come apart too: the host keeps the count (the decor dead only here).
 		if session!=null:
-			if key<=-100: session.mission.tear(self,bone,way,knock,tear)
+			if key<=-100 or fighter: session.mission.tear(self,bone,way,knock,tear)
 			else: session.report_corpse_hit(key,bone,point,way,knock,tear)
+		return
+	if fighter:
+		if session!=null and session.mission!=null and session.mission.has_method("fighter_shot"): session.mission.fighter_shot(self,body as Node3D,bone,point,way,dealt,knock,tear,_weapon)
+		return
+	# 0.93 (Survive): a round off an iron helmet: sparks and a ring, no blood; the host says it did nothing.
+	if bone=="head" and has_meta("sv_iron"):
+		var fx := InteriorGunFx.of(session.main) if session!=null else null
+		if fx!=null: fx.impact(point,-way,"metal",1.3)
+		flinch(way,knock*.35,"chest")
+		if session!=null: session.report_hit(key,bone,point,way,dealt,knock,0.0)
 		return
 	bleed(body as Node3D,point,way,dealt,bone=="head")
 	flinch(way,knock,bone)
@@ -776,6 +1104,13 @@ func bleed(body: Node3D, point: Vector3, way: Vector3, dealt: float, head: bool)
 	if session==null: return
 	var blood = session.blood()
 	if blood==null: return
+	# 0.98: a wound hangs on its bones: drawn whole from now on, its hit boxes where it is drawn and kept posed (0.97 let
+	# the simulator rest 1.5 s after the last look, and a wound on a resting arm stopped following it).
+	if not dead:
+		if crowd!=null: _crowd_leave("wound")
+		if _hits_lazy:
+			tell_hits()
+			_hits_keep = true
 	blood.wound(self,body,point,way,dealt,head)
 	if body!=null and is_instance_valid(body): blood.mark_wound(self,body,point,way,InteriorZombie.RENDER_LAYER)
 	if body!=null and is_instance_valid(body) and dealt>10:
@@ -784,6 +1119,7 @@ func bleed(body: Node3D, point: Vector3, way: Vector3, dealt: float, head: bool)
 ## Jerked back by a hit, where everyone can see it: the clip for where it came from. The host's own push follows.
 func flinch(way: Vector3, knock: float, bone := "chest") -> void:
 	if dead: return
+	if crowd!=null: _crowd_leave("flinch")
 	var local := global_basis.inverse()*way
 	var clip: String = REELS.front if local.z>0.0 else REELS.back
 	if knock>140.0: clip = REELS.heavy
@@ -841,15 +1177,155 @@ var _dead_push := Vector3.ZERO
 var _dead_thrown := false
 
 ## Dead: the bodies take it from the clips, pushed the way the last round went.
+## 0.97 (swarms, Survive and PvP): this figure's hit boxes are STATIC in Jolt and moved only when something is about to
+## look for them, not with every step and pose. Asleep they wait far under the world (no line can meet them where the
+## figure used to be) and, if nothing hangs on them (`_hits_keep`), the bone simulator rests too: nothing sets them to
+## every pose. `tell_hits` (from InteriorZombie.hits_near_line, and from anything about to read where a bone is) puts
+## them where it is drawn now, from the skeleton's own pose, exactly as the simulator would (`hits_pose`), and has them
+## follow every move and pose, as before, for HITS_AWAKE_MS after the last call. A big one (the Boss Flyer, the Titan)
+## keeps them moved every step: its boxes reach further than NEAR_REACH. Off: as they were.
+func set_lazy_hits(on: bool) -> void:
+	if sim==null or on==_hits_lazy or (on and dead): return
+	if not on: tell_hits()
+	_hits_lazy = on
+	_hits_awake = 0
+	if on: collision_layer |= InteriorZombie.HIT_NEAR
+	else: collision_layer &= ~InteriorZombie.HIT_NEAR
+	for body: PhysicalBone3D in bodies.values():
+		var rid := body.get_rid()
+		if on:
+			PhysicsServer3D.body_set_mode(rid,PhysicsServer3D.BODY_MODE_STATIC)
+		else:
+			# (In place while still STATIC, which moves it at once; then the bone simulator's KINEMATIC again.)
+			PhysicsServer3D.body_set_state(rid,PhysicsServer3D.BODY_STATE_TRANSFORM,body.global_transform)
+			PhysicsServer3D.body_set_mode(rid,PhysicsServer3D.BODY_MODE_KINEMATIC)
+			body.set_notify_transform(true)
+	if on: _hits_sleep()
+
+## Where the bone simulator puts `body` for the pose the skeleton has now (PhysicalBone3D.reset_to_rest_position).
+func hits_pose(body: PhysicalBone3D) -> Transform3D:
+	if crowd!=null: return (skeleton.global_transform*crowd.bone(body.get_bone_id())*body.body_offset).orthonormalized()
+	return (skeleton.global_transform*skeleton.get_bone_global_pose(body.get_bone_id())*body.body_offset).orthonormalized()
+
+## 0.97: a line is about to be cast near this figure, or something is about to read where its bones are: its hit boxes
+## where it is drawn now, and kept there (moved with it, set to every pose) for a while.
+func tell_hits() -> void:
+	if not _hits_lazy or dead: return
+	# 0.98: drawn from the bake: its boxes put where the drawn body is at this moment, from the bake (never followed:
+	# every line near it asks again; told once a step and a frame unless it has moved since, as the pose does not change
+	# between).
+	if crowd!=null:
+		var key := Engine.get_physics_frames()*4096+(Engine.get_process_frames()&4095)
+		var at := skeleton.global_transform
+		if key!=_told_key or at!=_told_at:
+			_told_key = key
+			_told_at = at
+			# (Asleep, the bone simulator rests, and a resting simulator leaves its bodies on no layer at all (Godot's
+			# PhysicalBone3D): put back on their own here, STATIC and moved only by us, the simulator left resting.)
+			var wake := _hits_awake==0 and not sim.active
+			for body: PhysicalBone3D in bodies.values():
+				var t := hits_pose(body)
+				body.global_transform = t
+				var rid := body.get_rid()
+				if wake:
+					PhysicsServer3D.body_set_collision_layer(rid,body.collision_layer)
+					PhysicsServer3D.body_set_collision_mask(rid,body.collision_mask)
+				PhysicsServer3D.body_set_state(rid,PhysicsServer3D.BODY_STATE_TRANSFORM,t)
+		_hits_awake = Time.get_ticks_msec()+HITS_AWAKE_MS
+		return
+	if _hits_awake==0:
+		var fresh := not sim.active
+		# (The simulator back on: its hit boxes KINEMATIC again with their own layer; made STATIC once more below.)
+		if fresh: sim.active = true
+		for body: PhysicalBone3D in bodies.values():
+			var rid := body.get_rid()
+			if fresh:
+				body.global_transform = hits_pose(body)
+				PhysicsServer3D.body_set_mode(rid,PhysicsServer3D.BODY_MODE_STATIC)
+			PhysicsServer3D.body_set_state(rid,PhysicsServer3D.BODY_STATE_TRANSFORM,body.global_transform)
+			body.set_notify_transform(true)
+	_hits_awake = Time.get_ticks_msec()+HITS_AWAKE_MS
+
+func _hits_sleep() -> void:
+	var park := Transform3D(Basis.IDENTITY,HITS_PARK)
+	_told_key = -1
+	for body: PhysicalBone3D in bodies.values():
+		body.set_notify_transform(false)
+		PhysicsServer3D.body_set_state(body.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,park)
+	if not _hits_keep and sim.active: sim.active = false
+
+func _hits_tick() -> void:
+	if _hits_ask:
+		_hits_ask = false
+		var size := skeleton.global_basis.get_scale().y if skeleton!=null else 1.0
+		if InteriorZombie.lazy_hits and size<1.3: set_lazy_hits(true)
+		_crowd_try()
+	elif Time.get_ticks_msec()>_hits_awake:
+		_hits_awake = 0
+		if _hits_lazy and not dead: _hits_sleep()
+
+## 0.98: into the crowd, if nothing about it needs its skeleton: Survive the Night's infected (its hit boxes lazy), no
+## other clips posed with it (the Flyer's wings), nothing fixed to its bones (a helmet, a club, a bag), every clip it
+## plays baked. Kept whole otherwise, as before.
+func _crowd_try() -> void:
+	if crowd!=null or not crowd_ok or dead or not infected or fighter or not _hits_lazy or _hits_keep or skeleton==null or sim==null: return
+	if not _rigs.is_empty() or squad_pose!=null or has_meta("no_ragdoll") or not CROWD_BODY.available(): return
+	for c in skeleton.get_children():
+		if c is BoneAttachment3D: return
+	var skinned: Array = []
+	for g in _meshes:
+		if not is_instance_valid(g) or not g.is_visible_in_tree(): continue
+		# (A second pass over the body, the burrower's mud, is not skinned by the bake: kept whole.)
+		if g is MeshInstance3D and (g as MeshInstance3D).skin!=null and g.get_parent()==skeleton and (g as MeshInstance3D).material_overlay==null: skinned.append(g)
+		else: return
+	if skinned.is_empty(): return
+	var anim = CROWD_ANIM.shared()
+	for c in clip_map.values():
+		if not anim.has(str(c)): return
+	var clip := str(clips.current_animation) if str(clips.current_animation)!="" else anim_name
+	if not anim.has(clip): return
+	var body = CROWD_BODY.new()
+	if body.enter(skeleton,skinned,clip,clips.current_animation_position if str(clips.current_animation)!="" else 0.0,clips.speed_scale): crowd = body
+
+## 0.98: out of the crowd for good: its AnimationPlayer carries on from the clip and moment the crowd was at (the
+## skeleton set to that pose at once), its hit boxes put where it is drawn by the skeleton again.
+func _crowd_leave(why := "") -> void:
+	if crowd==null: return
+	var at: Array = crowd.leave(why)
+	crowd = null
+	var clip := str(at[0])
+	if clips.has_animation(clip):
+		var a := clips.get_animation(clip)
+		var t := float(at[1])
+		t = fposmod(t,a.length) if a.loop_mode!=Animation.LOOP_NONE else clampf(t,0.0,a.length)
+		clips.play(clip,0.0)
+		clips.seek(t,true)
+	_anim_acc = 0.0
+	_pose_due = 0.0
+	if _hits_lazy and not dead:
+		# (Asleep or told from the bake: told again from the skeleton, the simulator back on.)
+		_hits_awake = 0
+		_hits_sleep()
+
+## As AnimationPlayer.is_playing() (false once a clip that does not loop has ended), drawn whole or from the bake.
+func clip_playing() -> bool:
+	return crowd.playing() if crowd!=null else clips.is_playing()
+
 func go_limp(push: Vector3, bone := "chest") -> void:
 	if dead: return
+	# 0.98: whole again first: the skeleton in the pose it is drawn in, for the ragdoll to start from.
+	if crowd!=null: _crowd_leave("death")
+	# 0.97: the hit boxes back where it is drawn and moved with it, for the ragdoll to start from.
+	if _hits_lazy: set_lazy_hits(false)
 	dead = true
 	_drive_by_hand(false)
 	collision_layer = 0
 	collision_mask = 0
 	velocity = Vector3.ZERO
 	if caption!=null: caption.hide()
-	if sim==null:
+	# (0.86: Survive the Night's Titan is drawn four times a man's size, which its bodies cannot be: it goes down by its
+	# own clip, slowly, where it stands. Its hit boxes stay on the drawn body.)
+	if sim==null or has_meta("no_ragdoll"):
 		clips.play("death_fwd")
 		return
 	clips.pause()
@@ -908,6 +1384,18 @@ func where() -> Vector3:
 ## true when it lands a blow.
 ## 0.50: `strike` false when `target` is only a point on the way (a stair in the school): no stopping to attack it.
 const SEARCH_US := 3000
+## 0.97 (`--tick-profile`, tests): the time the infected's own slides took (`_slide`), summed (µs) with their count.
+static var slide_prof := "--tick-profile" in OS.get_cmdline_user_args()
+static var slide_us := 0
+static var slide_n := 0
+func _slide() -> void:
+	if not slide_prof:
+		move_and_slide()
+		return
+	var t := Time.get_ticks_usec()
+	move_and_slide()
+	slide_us += Time.get_ticks_usec() - t
+	slide_n += 1
 func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bool, underfoot: Array, strike := true) -> bool:
 	attack_wait = maxf(0,attack_wait-delta)
 	nav_wait -= delta
@@ -924,7 +1412,7 @@ func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bo
 		velocity.x = shove.x
 		velocity.z = shove.z
 		velocity.y = minf(0,velocity.y)-16*delta
-		move_and_slide()
+		_slide()
 		stalled = 0.0
 		return false
 	if vault_time >= 0:
@@ -964,23 +1452,23 @@ func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bo
 	if swing!="":
 		velocity = Vector3(forward.x,0,forward.z)*(.7 if swing_t<swing_hit and global_position.distance_to(target)>.9 else 0.0)+Vector3(shove.x,0,shove.z)
 		velocity.y = minf(0,velocity.y)-16*delta
-		move_and_slide()
+		_slide()
 		rotation.y = lerp_angle(rotation.y,atan2(-forward.x,-forward.z),1.0-exp(-(8.0 if swing_t<swing_hit else 3.0)*delta))
 		stalled = 0.0
 		return _swing_on(delta)
-	if strike and global_position.distance_to(target)<1.32:
-		var reach := PhysicsRayQueryParameters3D.create(position+Vector3.UP*.62,target+Vector3.UP*.62,2|4)
+	if strike and global_position.distance_to(target)<reach:
+		var low_ray := PhysicsRayQueryParameters3D.create(position+Vector3.UP*.62,target+Vector3.UP*.62,2|4)
 		var high := PhysicsRayQueryParameters3D.create(position+Vector3.UP*1.2,target+Vector3.UP*1.2,2)
-		if space.intersect_ray(reach).is_empty() and space.intersect_ray(high).is_empty():
+		if space.intersect_ray(low_ray).is_empty() and space.intersect_ray(high).is_empty():
 			velocity = Vector3.ZERO
 			rotation.y = lerp_angle(rotation.y,atan2(-forward.x,-forward.z),1.0-exp(-10*delta))
 			if attack_wait<=0:
-				attack_wait = 3.3   # 0.59: half the attack speed (was 1.65 s)
+				attack_wait = attack_gap   # 0.59: half the attack speed (was 1.65 s)
 				_start_swing()
 				return _swing_on(0.0)
 			# Between blows: grabbing at them, never standing still in front of them.
 			if menace.is_empty(): pose("dual_1")
-			elif not anim_name in menace or not clips.is_playing(): pose(pick_clip(menace))
+			elif not anim_name in menace or not clip_playing(): pose(pick_clip(menace))
 			return false
 	if not path.is_empty() and position.distance_to(path[0])<.55: path.remove_at(0)
 	var aim := target if path.is_empty() else path[0]
@@ -995,7 +1483,7 @@ func chase(delta: float, target: Vector3, nav: InteriorZombieNav, can_search: bo
 	velocity.z = direction.z*pace+shove.z
 	velocity.y = minf(0,velocity.y)-16*delta
 	var before := position
-	move_and_slide()
+	_slide()
 	if not _wading.is_empty(): _unwade()
 	# Loose things in the way get leaned on: one alone moves a table slowly, a crowd moves it fast.
 	var leaning: RigidBody3D = null
@@ -1095,7 +1583,7 @@ func _start_swing() -> void:
 
 ## The blow going on: true the moment it lands.
 func _swing_on(delta: float) -> bool:
-	swing_t += delta
+	swing_t += delta*anim_rate
 	if anim_name!=str(clip_map.get(swing,swing)): pose(swing)
 	var landed := false
 	if not _swing_done and swing_t>=swing_hit:
@@ -1120,8 +1608,8 @@ func try_vault(dir: Vector3) -> bool:
 	capsule.height = 1.4
 	fit.shape = capsule
 	fit.collision_mask = 2|4
-	for reach in [1.2,1.55,1.9]:
-		var land: Vector3 = base+dir*reach
+	for out_to in [1.2,1.55,1.9]:
+		var land: Vector3 = base+dir*out_to
 		var down := space.intersect_ray(PhysicsRayQueryParameters3D.create(land+Vector3.UP*1.6,land+Vector3.DOWN*.6,2|4))
 		if down.is_empty() or (down.normal as Vector3).y<.7 or down.collider is RigidBody3D: continue
 		if absf((down.position as Vector3).y-base.y)>.45: continue
@@ -1261,6 +1749,11 @@ func _names(chain: PackedInt32Array) -> Array:
 ## torn out of it.
 func cut(bone: String, way: Vector3, knock: float, burst: bool, chunk_only := false) -> void:
 	if skeleton==null or not is_inside_tree() or session==null: return
+	# 0.98: parts come off its skeleton: drawn whole from now on.
+	if crowd!=null: _crowd_leave("cut")
+	# 0.97: its hit boxes where it is drawn (a crater goes on one, a wound bleeds from one): kept posed from now on.
+	tell_hits()
+	_hits_keep = true
 	var blood = session.blood()
 	if blood==null: return
 	if chunk_only:

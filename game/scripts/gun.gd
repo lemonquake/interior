@@ -287,6 +287,12 @@ const GUN_REST := Transform3D(Basis(Vector3.UP, PI), Vector3(.13, -.13, -.36))
 var owned := false
 ## 0.20 debug menu: every shot leaves the magazine full.
 var infinite_ammo := false
+## 0.88: a round goes as far as its energy carries it (gun_fx.gd reach_of: the squad games), not a fixed 80 m; `shot_hook`
+## (from, dir, weapon id) is told of every pull of the trigger that fires (session.gd: the others see the round go).
+var long_reach := false
+var shot_hook: Callable
+## 0.88 (Survive the Night): what this player's perks and the gun's forge level do to its figures (profile_of).
+var tune_hook: Callable
 var drawn := false
 var mag := 0
 var chambered := false
@@ -411,6 +417,12 @@ var trigger_held := false
 var touch_aim := false
 ## Tests: 0 puts every round exactly on the muzzle line (no cone, no inherited kick).
 var spread_scale := 1.0
+## 0.90: an empty weapon reloads itself (R still reloads at any time), this long after its last shot.
+var auto_reload := true
+const AUTO_RELOAD_AFTER := .22
+## 0.90: the sight in use throws its reticle out to infinity (a red dot, a holographic sight, a built-in reflex window):
+## the round goes down the drawn sight line, where the reticle is, rather than over a front post.
+var _reflex_sight := false
 ## Rounds fired without a pause of a third of a second.
 var shots_in_burst := 0
 ## The direction the last round left in (world).
@@ -452,6 +464,8 @@ var _near_wall := false
 var _shot_voice: AudioStreamPlayer3D
 var _tail_voice: AudioStreamPlayer
 var _hand_voice: AudioStreamPlayer
+var _roll_voice: AudioStreamPlayer
+var _last_roll := -10.0
 var _reverb: AudioEffectReverb
 var _streams := {}
 ## Where the last round went: {position, normal, collider, surface} (empty for a miss).
@@ -632,6 +646,7 @@ func profile_of(id: String) -> Dictionary:
 	var inv = InteriorInventory.current
 	if inv != null and is_instance_valid(inv):
 		out = InteriorItems.apply(out, inv.attached_to(key), inv.worn)
+	if tune_hook.is_valid(): out = tune_hook.call(out)
 	_profiles[key] = out
 	return out
 
@@ -799,6 +814,7 @@ func _fit_view_attachments() -> void:
 	for mount: String in on: want["Att_" + str(on[mount].id)] = mount
 	# 0.82: a weapon that always carries an optic (sights_hand.json "fixed_optic": the Talon's red dot), unless the
 	# inventory has fitted another.
+	_reflex_sight = false
 	var fixed := str(sight_spec(id).get("fixed_optic", "")) if weapon != "pistol" else ""
 	if fixed != "" and not on.has("optic"): want["Att_" + fixed] = "optic"
 	for c in node.get_children():
@@ -844,6 +860,7 @@ func _fit_view_attachments() -> void:
 			at["front_sight"] = iron["front_sight"]
 		_rifle_at = at
 		_sight_measured = false
+		_reflex_sight = (t2 != null and optic in ["red_dot", "holo"]) or bool(kit.get("window", false))
 		for pair: Array in kit.get("optic_cut", []):
 			(pair[0] as MeshInstance3D).mesh = pair[2] if t2 != null else pair[1]
 		# 0.82: flip-up iron sights (the AR-15's) folded flat under an optic, the rear back and the front forward.
@@ -1000,6 +1017,10 @@ func try_fire() -> bool:
 	if player.mantling or player.hands_busy or player.rolling or player.hanging:
 		return true
 	if not chambered:
+		# 0.90: auto-reload. A pull on an empty weapon with rounds in the pocket reloads it (a dry click only when
+		# there is nothing to load, or the auto-reload is off).
+		if auto_reload and loaded() == 0 and reserve > 0 and _pump_t < 0.0 and reload():
+			return true
 		_dry_fire()
 		return true
 	var burst := int(_prof().get("burst", 0))
@@ -1059,6 +1080,10 @@ func _shoot() -> void:
 	shots_in_burst += 1
 	_last_shot = _time
 	_trigger_until = _time + 1.6
+	# 0.94: what the next kill was made with, for the weapon achievements (scripts/account/rewards.gd).
+	# (The autoload by its path: this script is compiled early by tests started with --script, before the autoloads.)
+	var rewards := get_node_or_null(^"/root/Rewards")
+	if rewards != null: rewards.shot(str(p.get("id", "")))
 	chambered = mag > 0
 	if mag > 0:
 		mag -= 1
@@ -1102,6 +1127,11 @@ func _process(delta: float) -> void:
 		_pump_tick(delta)
 	var p: Dictionary = _prof()
 	var live := drawn and player.playing and not player.cutscene
+	# 0.90: auto-reload. The last round gone (nothing in the magazine or the chamber) and rounds in the pocket: a beat
+	# after the shot, once a pump or a bolt has finished its stroke, the weapon is reloaded without R.
+	if auto_reload and live and not reloading and loaded() == 0 and reserve > 0 and _pump_t < 0.0 and _burst_left <= 0 \
+			and _time >= _busy_until and _time - _last_shot >= AUTO_RELOAD_AFTER:
+		reload()
 	var wants_aim := live and not reloading and (touch_aim or (not mobile and InputMap.has_action("aim") and Input.is_action_pressed("aim")))
 	if wants_aim != aiming:
 		aiming = wants_aim
@@ -1182,8 +1212,9 @@ func _scope_tick(delta: float, p: Dictionary) -> void:
 	_scope_shade.set_shader_parameter("aspect", size_px.x / maxf(size_px.y, 1.0))
 	var dark := 1.0
 	var bodycam: Variant = main.get("bodycam")
-	if bodycam != null and is_instance_valid(bodycam) and bodycam.get("_night") != null:
-		dark = clampf(float(bodycam.get("_night")), 0.0, 1.0)
+	# (0.93: how dark it truly is: under Survive's sun the gain stays off, the picture as the eye sees it.)
+	if bodycam != null and is_instance_valid(bodycam) and bodycam.has_method("darkness"):
+		dark = float(bodycam.call("darkness"))
 	_scope_shade.set_shader_parameter("night", dark)
 	_scope_shade.set_shader_parameter("gain", lerpf(1.0, 1.9, dark))
 	_scope_shade.set_shader_parameter("amount", scoped)
@@ -1280,27 +1311,113 @@ func _recoil() -> void:
 	if bodycam != null and is_instance_valid(bodycam):
 		bodycam.call("shot", float(p.lens))
 
-## Where a round goes: where the muzzle points now (the lens, the free aim, and what is left of the last kick and
-## of the weapon's swing), somewhere inside the cone.
+## Where a round goes: on the sights, where the sights show (`aim_line`); at the hip, where the muzzle points now (the
+## lens, the free aim, and what is left of the last kick and of the weapon's swing); somewhere inside the cone.
 func _shot_basis() -> Basis:
 	var p: Dictionary = _prof()
 	var basis := player.aim_basis()
-	var line := drawn_aim()
+	var line := aim_line()
 	if line.is_finite():
-		# 0.40: where the weapon on the screen points: its sight line, from the view lens into the world lens.
+		# 0.40: where the weapon on the screen points, from the view lens into the world lens.
 		basis = Basis.looking_at(line, Vector3.UP if absf(line.y) < .98 else Vector3.BACK)
 	else:
 		var inherited := float(p.kick_aim) * minf(spread_scale, 1.0)
 		basis = basis * Basis(Vector3.UP, (_kick.y + _sway.y) * inherited) * Basis(Vector3.RIGHT, (_kick.x + _sway.x) * inherited)
-	var pace := clampf(Vector2(player.velocity.x, player.velocity.z).length() / InteriorPlayer.RUN_SPEED, 0.0, 1.0)
-	var cone := (float((p.spread as Array)[0]) + _bloom) * lerpf(1.0, .5 * float(p.get("ads_spread", 1.0)), _ads) * (1.0 + .6 * pace) * spread_scale
-	# A scoped rifle off the shoulder points only roughly where it looks.
-	cone *= lerpf(float(p.get("hip_spread", 1.0)), 1.0, _ads)
+	var cone := _cone(p)
 	if cone > 0.0:
 		var around := randf() * TAU
 		var out := cone * sqrt(randf())
 		basis = basis * Basis(Vector3.UP, cos(around) * out) * Basis(Vector3.RIGHT, sin(around) * out)
 	return basis
+
+## 0.90: on the sights a weapon throws its rounds as tight as it really can (this share of its cone at rest), and a long
+## string opens the group far less than from the hip (this share of the bloom): the kick that moves the sights is
+## what walks a string off, and the rounds follow the sights.
+const SIGHTS_SPREAD := .2
+const SIGHTS_BLOOM := .25
+
+## The cone a round leaves in now (radians, half angle): the weapon's own, the bloom of a string, wider on the move;
+## a scoped rifle off the shoulder points only roughly where it looks.
+func _cone(p: Dictionary) -> float:
+	var pace := clampf(Vector2(player.velocity.x, player.velocity.z).length() / InteriorPlayer.RUN_SPEED, 0.0, 1.0)
+	var rest := float((p.spread as Array)[0]) * lerpf(1.0, SIGHTS_SPREAD * float(p.get("ads_spread", 1.0)), _ads)
+	var cone := (rest + _bloom * lerpf(1.0, SIGHTS_BLOOM, _ads)) * (1.0 + .6 * pace) * spread_scale
+	return cone * lerpf(float(p.get("hip_spread", 1.0)), 1.0, _ads)
+
+## 0.90: the line a round goes down from the eye: on the sights what the sights show (`sight_aim`), at the hip where the
+## drawn barrel vanishes to (`drawn_aim`), and from one to the other as the weapon comes up to the eye. INF while the
+## weapon is not up.
+func aim_line() -> Vector3:
+	var hip := drawn_aim()
+	var on := sight_aim()
+	if not on.is_finite():
+		return hip
+	if scoped >= .5 or not hip.is_finite():
+		return on
+	var w := smoothstep(.25, .85, _ads)
+	return hip.slerp(on, w).normalized() if w < 1.0 else on
+
+## 0.90: what the sights show, from the eye, in the world: a scope's cross (its own view: the middle of the picture);
+## a reflex reticle (drawn at infinity on the optic's axis, which is the drawn sight line); or the tip of the front post
+## where it is drawn, wherever the notch is: the eye lays the post on the target, so the round goes over the post's tip
+## (until 0.90 it went where the barrel's line vanished, which a kick or a swing turning the weapon about the wrists
+## put up to 55 mrad from the post, and a pistol's 7 mrad from it at rest). INF while the sights are not up.
+func sight_aim() -> Vector3:
+	if scoped >= .5:
+		return -player.camera.global_basis.z
+	if legacy_aim or not _view_line_valid or _container == null or not _container.visible or _ads < .05 or _view_ratio <= .0:
+		return Vector3.INF
+	if _reflex_sight:
+		return drawn_aim()
+	var tip: Vector3
+	if weapon == "pistol":
+		if _glock == null or not _glock.is_inside_tree():
+			return Vector3.INF
+		tip = _view_camera.global_transform.affine_inverse() * (_glock.global_transform * _p_front)
+	else:
+		if _rifle == null or not _rifle_at.has("front_sight"):
+			return Vector3.INF
+		tip = _rifle.transform * (_rifle_at["front_sight"] as Vector3)
+	if tip.z > -.05:
+		return Vector3.INF
+	var k := 1.0 / _view_ratio
+	var local := Vector3(tip.x / -tip.z * k, tip.y / -tip.z * k, -1.0).normalized()
+	return (player.camera.global_basis * local).normalized()
+
+## 0.90: every weapon is zeroed to what its sights are on: the bore is laid just above the line from the muzzle to that
+## place, so that the round, dropping and slowing on its way (`path_point`), comes down onto it at that distance.
+## (Until 0.90 the bore was laid straight at it and a round fell under the sights: 7 cm at 100 m, 85 cm at 300 m from
+## a 5.56, more than a metre at 400 m from the .338.)
+static func zeroed(from: Vector3, at: Vector3, v0: float, drag: float) -> Vector3:
+	var lift := 0.0
+	for i in 4:
+		var s := from.distance_to(at + Vector3.UP * lift)
+		var t := drag / maxf(v0, 1.0) * (exp(minf(s / maxf(drag, 1.0), 20.0)) - 1.0)
+		lift = 4.9 * t * t
+	return (at + Vector3.UP * lift - from).normalized()
+
+## Where the muzzle is from the eye on the scope (x right, y up, -z ahead): the bore a scope's height under its line.
+const SCOPED_MUZZLE := Vector3(.0, -.065, -.62)
+
+## 0.90: where a round leaves: the muzzle where it is drawn (`muzzle_world`, where its flash is), not a point under the
+## eye. Something between the eye and the muzzle (a wall the muzzle is pressed into, a hand reaching in) is struck
+## first: the round leaves from this side of it. A target nearer than the muzzle: from between the eye and it.
+func shot_origin(eye: Vector3, aim_at: Vector3) -> Vector3:
+	var muzzle := muzzle_world()
+	if scoped >= .5:
+		# In the scope's own view no weapon is drawn: the bore is under the scope, on its line.
+		muzzle = eye + player.camera.global_basis * SCOPED_MUZZLE
+	var look := (aim_at - eye).normalized()
+	var space := player.get_world_3d().direct_space_state
+	var hit := InteriorSurfaces.seen_ray(space, eye, muzzle, MASK, [player.get_rid()])
+	var from := muzzle
+	if hit:
+		from = (hit.position as Vector3) + (eye - muzzle).normalized() * .03
+	var ahead := (from - eye).dot(look)
+	var room := (aim_at - eye).dot(look) * .5
+	if ahead > room and ahead > .0001:
+		from = eye.lerp(from, maxf(room, 0.0) / ahead)
+	return from
 
 ## 0.40: the sight line of the weapon as it is drawn, in the world: the point it vanishes to on the screen, seen
 ## through the world's lens. INF while the weapon is not up (holstered, coming up, hands busy) or not drawn at all.
@@ -1323,8 +1440,7 @@ func _line_in_frame() -> Vector3:
 
 ## The cone a round would leave in right now (radians, half angle).
 func spread_now() -> float:
-	var p: Dictionary = _prof()
-	return (float((p.spread as Array)[0]) + _bloom) * lerpf(1.0, .5, _ads) * spread_scale
+	return _cone(_prof())
 
 func _set_crosshair(on: bool) -> void:
 	if main == null or main.get("hud") == null:
@@ -1415,34 +1531,31 @@ func _hitscan() -> void:
 	# lower and ahead of it (`BARREL`), so the two lines are not the same: the bore is laid from the breech to the
 	# first thing the lens' line meets (where both agree), and a round only goes where the barrel itself has room.
 	# A wall the lens peers over, or a post the muzzle is pressed against, takes the round.
-	var reach := float(p.get("range", RANGE))
+	var reach := minf(InteriorGunFx.reach_of(p), 420.0) if long_reach else float(p.get("range", RANGE))
 	var sight := InteriorSurfaces.seen_ray(space, eye, eye + look * reach, MASK, [player.get_rid()])
 	var aim_at: Vector3 = sight.position if sight else eye + look * reach
-	var breech := breech_world(eye)
+	# 0.90: from the drawn muzzle, zeroed onto the place the sights are on (`shot_origin`, `zeroed`).
+	var breech := shot_origin(eye, aim_at)
 	var bore := aim_at - breech
-	var dir := look if bore.length() < .25 else bore.normalized()
+	var dir := look if bore.length() < .25 else zeroed(breech, aim_at, float(p.velocity), float(p.drag))
 	last_shot_origin = breech
 	last_shot_direction = dir
 	last_hit = {}
 	last_hits.clear()
 	var bore_basis := Basis.looking_at(dir, Vector3.UP if absf(dir.y) < .98 else Vector3.BACK)
 	var pellets := int(p.pellets)
-	var seen_far := eye.distance_to(aim_at)
 	for index in pellets:
 		var each := dir
 		var speed := 1.0
 		if pellets > 1:
 			# Buckshot: every ball has its own place in the pattern (most of them near the middle) and its own speed.
 			var around := randf() * TAU
-			var out := minf(float(p.pattern) * sqrt(-2.0 * log(maxf(randf(), .000001))), float(p.pattern) * 3.4)
+			var out := minf(float(p.pattern) * sqrt(-2.0 * log(maxf(randf(), .000001))), float(p.pattern) * 3.4) * minf(spread_scale, 1.0)
 			each = -(bore_basis * Basis(Vector3.UP, cos(around) * out) * Basis(Vector3.RIGHT, sin(around) * out)).z
 			speed = 1.0 + randf_range(-1.0, 1.0) * float(p.get("velocity_spread", 0.0))
-		if index == 0:
-			if weapon == "rifle" and shots_in_burst % 3 == 1:
-				_tracer(each, minf(seen_far, reach))
-			elif pellets > 1:
-				_shot_streak(each, minf(seen_far, reach))
 		_fire_round(breech, each, p, index, speed)
+	# 0.88: the others see it go (and the flame and the smoke of it are the pooled ones).
+	if shot_hook.is_valid(): shot_hook.call(breech, dir, str(p.get("id", "")))
 
 ## 0.37: where the weapon really is, in the lens' frame (x right, y up, -z ahead): the breech (the back of the
 ## barrel, at the firing hand or the shoulder) at the hip, on the sights and tucked against a wall, and how long
@@ -1506,6 +1619,7 @@ class Round:
 	var first := true
 	var skip := false        # a ball skipped off stone or steel: it lands, nothing more
 	var exclude: Array[RID] = []
+	var vis := 0             # 0.88: its picture (gun_fx.gd)
 
 ## Segments of a path are tested this long at most (the path curves under gravity).
 const SEGMENT := 24.0
@@ -1523,13 +1637,16 @@ func _fire_round(from: Vector3, dir: Vector3, p: Dictionary, index: int, speed_s
 	r.drag = float(p.drag)
 	r.p = p
 	r.index = index
-	r.reach = float(p.get("range", RANGE))
+	r.reach = InteriorGunFx.reach_of(p) if long_reach else float(p.get("range", RANGE))
 	r.limbs_only = bool(p.get("limb_pierce", false)) and not bool(p.pierce)
 	r.passes = int(p.get("passes", 2)) if bool(p.pierce) or r.limbs_only else 1
 	r.exclude = [player.get_rid()]
 	_launch(r)
 
 func _launch(r: Round) -> void:
+	var fx := InteriorGunFx.of(main)
+	if fx != null and not instant_hits:
+		r.vis = fx.fly(r.from, r.dir, r.v0, r.drag, r.reach, InteriorGunFx.heat_of(r.p) * (.5 if r.skip else 1.0), Vector3.INF if r.skip else muzzle_world(), false, r.p, 0, r.index)
 	if instant_hits:
 		_fly(r, r.reach)
 		return
@@ -1573,13 +1690,33 @@ func _fly(r: Round, until: float) -> bool:
 			var at := a.lerp(end, (a.y - WATER_Y) / maxf(a.y - end.y, .0001))
 			if InteriorFieldsBuilder.in_water(Vector2(at.x, at.z)):
 				_impact_fx(at, Vector3.UP, "water", null, r.index > 1)
+				_seen_stop(r, r.s + a.distance_to(at))
 				return true
 		if not hit:
 			r.s = to_s
 			continue
-		if _strike(r, hit, r.s + a.distance_to(hit.position), space):
+		var hit_s := r.s + a.distance_to(hit.position)
+		# 0.90: the segment is a straight chord of a path that bends down, so a long one meets things a little under where
+		# the round really is (5 mm at 10 m for a 9 mm): what it met is tested again along the path's own 3 m there.
+		if to_s - r.s > 3.0:
+			var s0 := maxf(r.s, hit_s - 1.5)
+			var a2 := path_point(r.from, r.dir, s0, r.v0, r.drag)
+			var near := InteriorSurfaces.seen_ray(space, a2, path_point(r.from, r.dir, minf(to_s, hit_s + 1.5), r.v0, r.drag), MASK, r.exclude)
+			if near:
+				hit = near
+				hit_s = s0 + a2.distance_to(near.position)
+		_hit_power = r.energy * exp(-2.0 * hit_s / r.drag)
+		if _strike(r, hit, hit_s, space):
+			_seen_stop(r, hit_s)
 			return true
 	return false
+
+## 0.88: what the last round had left where it struck (the size of its impact), and its picture ended there.
+var _hit_power := 1.0
+func _seen_stop(r: Round, s: float) -> void:
+	if r.vis == 0: return
+	var fx := InteriorGunFx.of(main)
+	if fx != null: fx.land(r.vis, s)
 
 ## What `r` does to what it met `hit_s` metres along its path. True when the round has stopped.
 func _strike(r: Round, hit: Dictionary, hit_s: float, space: PhysicsDirectSpaceState3D) -> bool:
@@ -1643,6 +1780,11 @@ func _strike(r: Round, hit: Dictionary, hit_s: float, space: PhysicsDirectSpaceS
 		r.passes = maxi(r.passes, 1)
 		r.first = false
 		return false
+	# 0.93: an iron helmet (Survive's) keeps every round.
+	if str(collider.get_meta("bone", "")) == "head":
+		var helmed: Object = collider.get_meta("zombie") if collider.has_meta("zombie") else null
+		if is_instance_valid(helmed) and (helmed as Node).has_meta("sv_iron"):
+			return true
 	if r.limbs_only:
 		# A lead ball goes through an arm or a shin; a trunk or a skull keeps it.
 		var struck := str(collider.get_meta("bone", "chest"))
@@ -1731,6 +1873,11 @@ func _land(collider: Node, shape: int, point: Vector3, normal: Vector3, dir: Vec
 		_impact_fx(point, normal, "glass", null, index > 1)
 		return
 	var surface := surface_of(collider, shape, point, normal)
+	# 0.88 (PvP): what is built wears down under fire.
+	if collider != null and collider.has_meta("piece"):
+		var coop: Variant = main.get("coop")
+		if coop != null and bool(coop.get("active")) and coop.get("mission") != null and (coop.mission as Object).has_method("piece_shot"):
+			coop.mission.piece_shot(int(collider.get_meta("piece")), float(p.damage) * power)
 	if collider is InteriorObject:
 		var body := collider as InteriorObject
 		if not (body.anchored and body.freeze):
@@ -1845,6 +1992,11 @@ func bullet_holes() -> int:
 	return live
 
 func _impact_fx(point: Vector3, normal: Vector3, surface: String, collider: Object, quiet := false) -> void:
+	# 0.88: the pooled impacts (scripts/gun_fx.gd): flash, blast, sparks, chips, dust and the material's own sound.
+	var fx := InteriorGunFx.of(main)
+	if fx != null:
+		fx.impact(point, normal, surface, InteriorGunFx.force_of(_prof()) * clampf(sqrt(maxf(_hit_power, .0)), .35, 1.0), quiet)
+		return
 	var colour: Color = {"wood": Color(.62, .48, .32), "metal": Color(1.0, .78, .4), "dirt": Color(.36, .3, .22),
 		"water": Color(.7, .78, .85, .8), "glass": Color(.85, .9, .95), "fabric": Color(.5, .5, .5)}.get(surface, Color(.6, .58, .55))
 	var burst := CPUParticles3D.new() if mobile else null
@@ -2072,6 +2224,10 @@ func _muzzle_flash() -> void:
 ## Powder smoke: a few grey puffs that roll out of the muzzle and hang for half a second. They take the light
 ## that is there (the flash, the torch), so in the dark they are only seen while something lights them.
 func _muzzle_smoke() -> void:
+	var fx := InteriorGunFx.of(main)
+	if fx != null:
+		fx.muzzle(muzzle_world(), last_shot_direction.normalized(), InteriorGunFx.report_of(str(_prof().get("id", "")), _prof()), true)
+		return
 	if mobile:
 		return
 	var smoke := CPUParticles3D.new()
@@ -2255,6 +2411,11 @@ func _build_audio() -> void:
 	_tail_voice.bus = BUS
 	_tail_voice.max_polyphony = 4
 	add_child(_tail_voice)
+	_roll_voice = AudioStreamPlayer.new()
+	_roll_voice.name = "GunshotRoll"
+	_roll_voice.bus = BUS
+	_roll_voice.max_polyphony = 2
+	add_child(_roll_voice)
 	_hand_voice = AudioStreamPlayer.new()
 	_hand_voice.name = "GunHands"
 	_hand_voice.max_polyphony = 3
@@ -2291,10 +2452,20 @@ func _shot_sound() -> void:
 		if _reverb != null:
 			stage.shape_gun(_reverb)
 		outdoors = outdoors and stage.open_sky()
-	_shot_voice.stream = _stream("gun_shot")
-	_shot_voice.pitch_scale = randf_range(.96, 1.04) * float(profile.pitch)
+	# 0.88: the report by calibre (layered: crack, body, weight), and the valley's roll under it in the open.
+	var kind := InteriorGunFx.report_of(str(profile.get("id", "")), profile)
+	var fx := InteriorGunFx.of(main)
+	var near: AudioStream = fx._stream("shot_%s_%d" % [kind, 1 + randi() % 2]) if fx != null else null
+	_shot_voice.stream = near if near != null else _stream("gun_shot")
+	_shot_voice.pitch_scale = randf_range(.96, 1.04) * (float(profile.pitch) if near == null else lerpf(1.0, float(profile.pitch), .18))
 	_shot_voice.volume_db = float(profile.volume)
 	_shot_voice.play()
+	if fx != null and outdoors and not in_hut and kind != "quiet" and _time - _last_roll > .5:
+		_last_roll = _time
+		_roll_voice.stream = fx._stream("roll_%d" % (1 + randi() % 2))
+		_roll_voice.volume_db = {"pistol": -15.0, "smg": -16.0, "rifle": -11.0}.get(kind, -7.0)
+		_roll_voice.pitch_scale = randf_range(.93, 1.05)
+		_roll_voice.play()
 	if outdoors and not in_hut:
 		# Far outside, the shot comes back off the tree lines and the town.
 		_tail_voice.stream = _stream("gun_tail")
@@ -3191,6 +3362,8 @@ func _build_long(which: String, scene: PackedScene, part_names: Array, reach: fl
 		hands["port"] = _hand(Vector3(.0, .0, -1.0), Vector3(1.0, -.4, .0), port, HOLE_L)
 		hands["low"] = _hand(Vector3(.3, 1.0, -.2), Vector3(1.0, -.2, .1), port + Vector3(-.1, -.36, .2), HOLE_L)
 	_longs[which] = {"node": node, "at": at, "parts": parts, "rest": rest, "hands": hands, "muzzle": muzzle}
+	if not bool(InteriorArsenal.stats(sid).get("scope", (PROFILES[cls] as Dictionary).get("scope", false))) and sight_spec(sid).has("window"):
+		(_longs[which] as Dictionary)["window"] = true
 	# 0.82: a model's own iron sight that stands in an optic's way (sights_hand.json "optic_cut"): the mesh without it,
 	# swapped in while an optic is fitted, as a flip-up sight folds down.
 	var oc = sight_spec(sid).get("optic_cut")

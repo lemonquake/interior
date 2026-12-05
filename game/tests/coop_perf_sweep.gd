@@ -58,8 +58,11 @@ func _measure(label: String, seconds := 3.0) -> void:
 		previous = now
 		process += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 		physics += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
-		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
-		objects = maxi(objects, int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)))
+		# (1.00: the renderer's counters read every 30th frame: each read waits for the renderer, and with the renderer on
+		# its own thread, the default on Windows since 1.00, one a frame would take away the overlap being measured.)
+		if n % 30 == 0:
+			draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			objects = maxi(objects, int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)))
 		n += 1
 	var parts: Dictionary = anatomy.take() if anatomy != null else {}
 	if tracer != null: tracer.disarm()

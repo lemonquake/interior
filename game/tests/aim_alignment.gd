@@ -84,6 +84,10 @@ func run() -> void:
 		gun._hitscan()
 		await frames(1)
 		var hit: Vector2 = screen_of(gun.last_hit.position) if not gun.last_hit.is_empty() else Vector2.ONE
+		if gun.last_hits.size()>1:
+			# Buckshot: where the load as a whole went.
+			hit = Vector2.ZERO
+			for h in gun.last_hits: hit += screen_of(h.position)/float(gun.last_hits.size())
 		check(hit.distance_to(front)<(.03 if weapon=="shotgun" else .008),"%s: on the sights the round lands on the post (%.4f of the screen apart)"%[weapon,hit.distance_to(front)])
 		# At the hip.
 		Input.action_release("aim")
@@ -101,7 +105,7 @@ func run() -> void:
 		var worst := 0.0
 		var spots: Array[Vector3] = []
 		for i in 6:
-			var before := gun.drawn_aim()
+			var before := gun.aim_line()   # 0.90: on the sights, what the sights show
 			var expect := screen_of(player.camera.global_position+before*50.0) if before.is_finite() else Vector2.ZERO
 			gun.last_hit = {}
 			if gun.ready_to_fire(): gun.try_fire()

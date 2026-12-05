@@ -44,6 +44,7 @@ var enabled := true
 var tier := 2
 ## Options "Keep the frame rate": the render scale follows the graphics card's load.
 var adaptive := true
+var _gpu_since := 0.0
 var frame_cap := 0
 var scale := 1.0
 var _max_scale := 1.0
@@ -344,7 +345,8 @@ func _tree_shadows(force := false) -> void:
 	var eye := camera.global_position
 	var reach: float = TREE_SHADOW_RANGE[tier]
 	for tree in _trees:
-		if not is_instance_valid(tree) or not tree.has_meta("perf_shadow"):
+		# (Trees put away with their district are out of the tree: no position to measure.)
+		if not is_instance_valid(tree) or not tree.has_meta("perf_shadow") or not tree.is_inside_tree():
 			continue
 		var wanted: int = tree.get_meta("perf_shadow")
 		var near := reach > 0.0 and Vector2(tree.global_position.x - eye.x, tree.global_position.z - eye.z).length_squared() < reach * reach
@@ -417,10 +419,15 @@ func _process(delta: float) -> void:
 		_measuring = true
 		RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
 		return
-	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(viewport.get_viewport_rid())
-	if gpu <= 0.0:
+	# 1.00: the card's time read four times a second, not every frame: a read waits for the renderer, and with the
+	# renderer on its own thread one a frame would take away the overlap it is there for. The same 0.5 s mean.
+	_gpu_since += delta
+	if _gpu_since >= .25:
+		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(viewport.get_viewport_rid())
+		if gpu > 0.0: _gpu_ms = gpu if _gpu_ms <= 0.0 else lerpf(_gpu_ms, gpu, 1.0 - exp(-_gpu_since / .5))
+		_gpu_since = 0.0
+	if _gpu_ms <= 0.0:
 		return
-	_gpu_ms = gpu if _gpu_ms <= 0.0 else lerpf(_gpu_ms, gpu, 1.0 - exp(-delta / .5))
 	_sample_time += delta
 	if _sample_time < 1.0:
 		return

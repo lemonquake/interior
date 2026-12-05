@@ -16,6 +16,9 @@ const CATEGORIES := [["Guns", "Guns and explosions"], ["Effects", "Effects"], ["
 	["Voices", "Voices"], ["Background", "Background"]]
 const ROUTES := {"Gun": "Guns", "Night": "Background", "Wildlife": "Background", "Steps": "Effects"}
 
+## 0.89: a setting or volume changed (the account sends them to the server, so they follow the player).
+signal changed
+
 var config := ConfigFile.new()
 var muted_for_testing := false
 
@@ -40,6 +43,7 @@ func get_value(key: String, fallback: Variant) -> Variant:
 func set_value(key: String, value: Variant) -> void:
 	config.set_value("game", key, value)
 	config.save(PATH)
+	changed.emit()
 
 ## 0..1 for "Master" or a category.
 func volume(bus: String) -> float:
@@ -49,6 +53,7 @@ func set_volume(bus: String, linear: float) -> void:
 	config.set_value("sound", bus, clampf(linear, 0.0, 1.0))
 	config.save(PATH)
 	apply_volumes()
+	changed.emit()
 
 func apply_volumes() -> void:
 	for bus: String in ["Master"] + CATEGORIES.map(func(entry: Array) -> String: return entry[0]):

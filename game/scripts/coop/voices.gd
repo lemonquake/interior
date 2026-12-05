@@ -114,7 +114,7 @@ func _row(text: String, font: int, colour: Color) -> Label:
 func play(id: int, key: String, take: int) -> void:
 	if not session.team.has(id): return
 	var p: Dictionary = session.team[id]
-	var who: String = session.NAMES[p.slot]
+	var who: String = session.NAMES[int(p.slot) % session.NAMES.size()]
 	var clip := stream(who,key,take)
 	# 0.60: a survivor voiced on ElevenLabs with only the first take of a line says that take (the robot-voice
 	# placeholders are gone), with its own words in the feed.

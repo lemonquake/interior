@@ -22,6 +22,9 @@ uniform vec3 shadow_tint : source_color = vec3(0.93, 0.98, 1.06);
 // Low light: 0 in a lit room, 1 out in the dark. The sensor turns its gain up: what little there is in the
 // shadows comes up cold and flat, and the noise comes up with it.
 uniform float night_gain : hint_range(0.0, 1.0) = 0.0;
+// 0.93: the eye in a scope (0..1): the scope's own glass is what is seen, so the lens's colour work (the fringe, the
+// rim, the grey, most of the grain) steps back.
+uniform float scope : hint_range(0.0, 1.0) = 0.0;
 
 vec2 lens(vec2 uv, float k) {
 	vec2 d = uv - 0.5;
@@ -53,7 +56,7 @@ void fragment() {
 	vec3 colour;
 	if (detail > 0.5) {
 		// Red and blue leave the glass at slightly different radii; nothing in the middle, most at the rim.
-		float spread = fringe * rc * rc;
+		float spread = fringe * rc * rc * (1.0 - scope);
 		vec2 dir = normalize(centred + vec2(0.00001)) * vec2(1.0 / aspect, 1.0);
 		float len2 = dot(smear, smear);
 		if (len2 > 0.0000004) {
@@ -75,8 +78,8 @@ void fragment() {
 	colour = mix(colour, vec3(1.0, 0.95, 0.86), flash * 0.42) + vec3(0.22, 0.17, 0.10) * flash;
 	// Cheap sensor: lifted, slightly cool shadows; warm, soft highlights; less colour.
 	float luma = dot(colour, vec3(0.299, 0.587, 0.114));
-	colour = mix(colour, vec3(luma), desaturate);
-	colour *= mix(shadow_tint, vec3(1.03, 1.0, 0.95), smoothstep(0.0, 0.6, luma));
+	colour = mix(colour, vec3(luma), desaturate * (1.0 - 0.75 * scope));
+	colour *= mix(mix(shadow_tint, vec3(1.0), scope), vec3(1.03, 1.0, 0.95), smoothstep(0.0, 0.6, luma));
 	colour = colour / (1.0 + max(luma - 0.82, 0.0) * 0.9);
 	if (night_gain > 0.001) {
 		float dark = 1.0 - smoothstep(0.02, 0.42, luma);
@@ -86,14 +89,14 @@ void fragment() {
 	}
 	// Falloff toward the rim, then the edge of the image circle itself.
 	float rim = rc / circle;
-	colour *= 1.0 - vignette * smoothstep(0.25, 1.0, rim) * 0.9;
+	colour *= 1.0 - vignette * (1.0 - scope) * smoothstep(0.25, 1.0, rim) * 0.9;
 	float cut = smoothstep(0.9, 1.035, rim);
 	float band = smoothstep(0.8, 0.93, rim) * (1.0 - smoothstep(0.93, 1.03, rim));
-	colour += vec3(0.5, 0.2, 0.04) * band * (0.05 + luma * 0.9) * detail;
+	colour += vec3(0.5, 0.2, 0.04) * band * (0.05 + luma * 0.9) * detail * (1.0 - scope);
 	colour *= 1.0 - cut;
 	// Grain: per pixel, new every 1/24 s, strongest where the picture is dark.
 	float tick = floor(elapsed * 24.0);
 	float n = hash(floor(FRAGCOORD.xy), tick) - 0.5;
-	colour += n * grain * (1.0 + 1.1 * night_gain) * (1.15 - smoothstep(0.0, 0.7, luma)) * (1.0 - cut);
+	colour += n * grain * (1.0 - 0.65 * scope) * (1.0 + 1.1 * night_gain) * (1.15 - smoothstep(0.0, 0.7, luma)) * (1.0 - cut);
 	COLOR = vec4(max(colour, vec3(0.0)), 1.0);
 }

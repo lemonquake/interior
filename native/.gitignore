@@ -1,0 +1,6 @@
+# 1.00: SCons build outputs (tools/build_native.py); the DLL itself is game/bin/horde.*.dll
+*.obj
+*.lib
+*.exp
+*.pdb
+.sconsign.dblite

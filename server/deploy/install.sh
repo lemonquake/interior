@@ -14,6 +14,14 @@ install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 0755 /srv/sleep /srv/sleep/sit
   /srv/sleep/updates/chunks /srv/sleep/downloads
 install -m 0644 "$HERE/sleep-relay.service" /etc/systemd/system/sleep-relay.service
 
+# 0.89: accounts (the database lives in /var/lib/sleep-accounts, made by systemd's StateDirectory)
+install -d -m 0755 /opt/sleep/accounts
+install -m 0644 "$HERE/accounts/sleep_accounts.py" /opt/sleep/accounts/sleep_accounts.py
+install -m 0644 "$HERE/accounts/catalog.json" /opt/sleep/accounts/catalog.json
+# 0.94: what each reward pays, the achievements, contracts and the level road (game/assets/progress/progress.json).
+install -m 0644 "$HERE/accounts/progress.json" /opt/sleep/accounts/progress.json
+install -m 0644 "$HERE/sleep-accounts.service" /etc/systemd/system/sleep-accounts.service
+
 # lobby broker
 if ! command -v mosquitto >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto >/dev/null; fi
 install -m 0644 "$HERE/sleep-mosquitto.conf" /etc/mosquitto/conf.d/sleep.conf
@@ -34,7 +42,7 @@ ufw allow 25200:25599/udp comment 'Sleep relay friends' >/dev/null
 ufw allow 1883/tcp comment 'Sleep lobby (MQTT)' >/dev/null
 
 systemctl daemon-reload
-systemctl enable --now sleep-relay mosquitto >/dev/null
-systemctl restart sleep-relay mosquitto
+systemctl enable --now sleep-relay sleep-accounts mosquitto >/dev/null
+systemctl restart sleep-relay sleep-accounts mosquitto
 systemctl reload caddy
-echo "Sleep server side ready: relay $(systemctl is-active sleep-relay), lobby $(systemctl is-active mosquitto), caddy $(systemctl is-active caddy)"
+echo "Sleep server side ready: relay $(systemctl is-active sleep-relay), accounts $(systemctl is-active sleep-accounts), lobby $(systemctl is-active mosquitto), caddy $(systemctl is-active caddy)"

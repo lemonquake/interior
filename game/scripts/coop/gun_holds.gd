@@ -178,9 +178,17 @@ static func att_ids(mask: int) -> Array:
 	return out
 
 ## The weapon ids in a fixed order (the same build on every peer): what a squadmate's act names its weapon by.
+## (0.91: kept: every figure asked twice a tick, and each time the whole list of ids was made and searched.)
+static var _keys: Array = []
+static var _index := {}
 static func index_of(id: String) -> int:
-	return InteriorArsenal.WEAPONS.keys().find(id)
+	if _keys.is_empty(): _key_list()
+	return int(_index.get(id, -1))
 
 static func id_at(i: int) -> String:
-	var keys := InteriorArsenal.WEAPONS.keys()
-	return str(keys[i]) if i >= 0 and i < keys.size() else ""
+	if _keys.is_empty(): _key_list()
+	return str(_keys[i]) if i >= 0 and i < _keys.size() else ""
+
+static func _key_list() -> void:
+	_keys = InteriorArsenal.WEAPONS.keys()
+	for i in _keys.size(): _index[_keys[i]] = i

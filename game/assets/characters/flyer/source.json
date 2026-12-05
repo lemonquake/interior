@@ -1,0 +1,15 @@
+{
+ "downloaded": "2026-12-04",
+ "sources": {
+  "vampire_bat": {
+   "page": "https://opengameart.org/content/vampire-bat-animated",
+   "title": "Vampire Bat (Animated)",
+   "author": "rubberduck",
+   "license": "CC0 1.0",
+   "file": "animated_vampire_bat.zip",
+   "bytes": 16497090,
+   "sha256": "2670593426d1c2cbb428b62afc80d1df159113f104461a1e0ddf958a7f64a148"
+  }
+ },
+ "changes": "flyer_wings.glb: only the two wings kept (bones W_01..W_11 on a root bone, membrane and thumb claws), body/head/ears/feet removed, scaled to a 3.7 m span, hide recoloured to a cold stone grey, the four clips kept for the wing bones only. tools/blender/export_flyer_wings.py makes it from bat_v5.blend."
+}

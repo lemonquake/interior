@@ -2,7 +2,7 @@ extends SceneTree
 ## 0.11: the usable Glock (scripts/gun.gd), headless:
 ##   godot --headless --path game --script res://tests/gun_integration.gd --fixed-fps 60 [-- --mobile-test]
 ## Draw and holster; empty: a dry click and "It's empty." and no shot; after the hooded man's 60 rounds 0 / 60,
-## a reload makes it 17 / 43; 17 shots empty it and the 18th dry-clicks until the next reload; the fire-rate cap;
+## a reload makes it 17 / 43; 17 shots empty it and it reloads itself (0.90 auto-reload); the fire-rate cap;
 ## a shot at a room prop knocks it and leaves one hole on it; holes are capped at 40; a shot at the hamster
 ## enclosure cracks the glass and leaves the hamsters and the enclosure alone; a shot TV stops on static;
 ## Hold (E) on a prop leaves the gun up; (mobile) the Gun, Fire and Reload buttons appear only when they apply;
@@ -163,17 +163,10 @@ func _run() -> void:
 		await _seconds(.27)
 	check(missed == 0, "Every click a quarter second apart fires (%d missed)" % missed)
 	check(shots == 17 and gun.ammo_text() == "0 / 43", "17 shots empty it (%d, %s)" % [shots, gun.ammo_text()])
-	story.ui.notify("-")
-	await _seconds(.3)
-	gun.try_fire()
-	await _frames(2)
-	check(gun.loaded() == 0 and story.ui.last_notification() == InteriorGun.DRY_TOAST, "The 18th dry-clicks: %s" % story.ui.last_notification())
-	await _seconds(.3)
-	gun.try_fire()
-	check(gun.loaded() == 0, "Still empty until a reload")
-	gun.reload()
+	# 0.90: auto-reload. The last round gone, it reloads itself a beat after the shot (no R).
+	check(gun.reloading, "Empty with rounds in the pocket: it reloads itself")
 	await _seconds(InteriorGun.RELOAD_TIME + .15)
-	check(gun.ammo_text() == "17 / 26", "Reloaded: %s" % gun.ammo_text())
+	check(gun.ammo_text() == "17 / 26", "Reloaded by itself: %s" % gun.ammo_text())
 	# 8. Hole cap.
 	for i in InteriorGun.DECAL_MAX:
 		gun._decal(wall + Vector3(randf_range(-.3, .3), randf_range(-.3, .3), 0), Vector3(0, 0, 1), "stone", null)

@@ -1,0 +1,21 @@
+[Unit]
+Description=Sleep accounts (sign-in, player database, store, friends, parties, rooms)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sleep
+Group=sleep
+StateDirectory=sleep-accounts
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I /opt/sleep/accounts/sleep_accounts.py --host 127.0.0.1 --port 8481 --db /var/lib/sleep-accounts/accounts.db --catalog /opt/sleep/accounts/catalog.json --progress /opt/sleep/accounts/progress.json --backups /var/lib/sleep-accounts/backups
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=400M
+
+[Install]
+WantedBy=multi-user.target

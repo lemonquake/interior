@@ -1,4 +1,4 @@
-// Sleep — game page: live squad count, download sizes and versions, release notes, the image viewer, reveal on scroll.
+// Sleep — game page: live player count, download sizes and versions, release notes, the image viewer, reveal on scroll.
 (function () {
   "use strict";
 
@@ -9,7 +9,7 @@
   onScroll();
 
   // Sections drift in as they come into view.
-  var reveal = document.querySelectorAll(".chapter-head, .wide, .features article, .gallery a, .faces figure, .boss, .mosaic a, .dl-card, .howto, .pitch-grid > div");
+  var reveal = document.querySelectorAll(".chapter-head, .wide, .features article, .gallery a, .mosaic a, .dl-card, .pitch-grid > div, .mode, .spot-text, .spot-pic");
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
@@ -54,11 +54,11 @@
       var players = d.players || 0;
       live.classList.add("on");
       text(live.querySelector("[data-live-text]"), rooms === 0
-        ? "Server online. No squads out right now: host the first one."
-        : rooms + (rooms === 1 ? " squad" : " squads") + " out tonight · " + players + (players === 1 ? " survivor" : " survivors") + " playing");
+        ? "Servers online · be the first to host a game"
+        : players + (players === 1 ? " player" : " players") + " online · " + rooms + (rooms === 1 ? " game" : " games") + " running");
     }).catch(function () {
       live.classList.remove("on");
-      text(live.querySelector("[data-live-text]"), "Couldn't reach the Sleep server just now.");
+      text(live.querySelector("[data-live-text]"), "Server status unavailable right now");
     });
   }
   refreshLive();
@@ -68,21 +68,21 @@
   fetch("downloads/index.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
     if (d.launcher) {
       document.querySelectorAll('[data-dl-meta="launcher"]').forEach(function (el) {
-        el.textContent = "Launcher " + d.launcher.version + " · " + (d.game ? "game " + d.game.version + ", " + size(d.game.size) : "installs and updates the game");
+        el.textContent = d.game ? "Version " + d.game.version + " · " + size(d.game.size) : "Installs and updates itself";
       });
       document.querySelectorAll('[data-dl-meta-long="launcher"]').forEach(function (el) {
-        el.textContent = "Windows 10 or 11, 64-bit" + (d.game ? " · game " + d.game.version + " (" + size(d.game.size) + ")" : "");
+        el.textContent = "Windows 10 or 11, 64-bit" + (d.game ? " · version " + d.game.version : "");
       });
     }
     if (d.android) {
       document.querySelectorAll('[data-dl="android"]').forEach(function (el) { el.classList.remove("soon"); el.setAttribute("href", el.getAttribute("data-href")); });
       document.querySelectorAll("[data-apk-label]").forEach(function (el) { el.textContent = "Download the APK"; });
-      document.querySelectorAll('[data-dl-meta="android"]').forEach(function (el) { el.textContent = "APK " + d.android.version + " · " + size(d.android.size); });
-      document.querySelectorAll('[data-dl-meta-long="android"]').forEach(function (el) { el.textContent = "Android 7.0 or newer · " + d.android.version + " (" + size(d.android.size) + ")"; });
+      document.querySelectorAll('[data-dl-meta="android"]').forEach(function (el) { el.textContent = "Version " + d.android.version + " · " + size(d.android.size); });
+      document.querySelectorAll('[data-dl-meta-long="android"]').forEach(function (el) { el.textContent = "Android 7.0 or newer · version " + d.android.version; });
     }
     var notes = document.querySelector("[data-notes]");
     if (d.game && notes) {
-      text(document.querySelector("[data-game-version]"), "Version " + d.game.version + " · " + (d.game.published || "").slice(0, 10));
+      text(document.querySelector("[data-game-version]"), "Version " + d.game.version);
       notes.innerHTML = "";
       (d.game.notes || []).slice(0, 8).forEach(function (n) {
         var li = document.createElement("li");

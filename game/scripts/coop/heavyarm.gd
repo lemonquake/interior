@@ -872,6 +872,7 @@ func _die(id: int) -> void:
 	_go("dead")
 	boss.hp = 0.0
 	if session.team.has(id): session.team[id].kills += 1
+	session.credit(id, {"kill": 1, "special": 1, "boss": 1, "k.heavyarm": 1})
 	var at: Vector3 = boss.position
 	var fwd: Vector3 = -boss.global_basis.z
 	var g: Vector3 = mission.ground(at + Vector3(fwd.x, 0, fwd.z).normalized() * .9)

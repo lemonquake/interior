@@ -1,0 +1,12 @@
+; 1.00: the infected's per-step work in native code (native/horde, tools/build_native.py). Windows only: everywhere
+; else (the Android APK) and with `--no-native` the game runs the same GDScript it always had (scripts/horde_native.gd).
+[configuration]
+
+entry_symbol = "horde_library_init"
+compatibility_minimum = "4.7"
+reloadable = false
+
+[libraries]
+
+windows.debug.x86_64 = "res://bin/horde.windows.template_release.x86_64.dll"
+windows.release.x86_64 = "res://bin/horde.windows.template_release.x86_64.dll"

@@ -831,11 +831,13 @@ func heal_tick(delta: float) -> void:
 		var size := take_kit(p,MAX_HP-maxi(was,0))
 		var span: Array = InteriorArsenal.KITS.get(size,[HEAL_MIN,HEAL_MAX])
 		var amount := rng.randi_range(int(span[0]),int(span[1]))
+		if get("extras")!=null: amount = int(amount*(1.0+.3*get("extras").perk(by,"heal")))
 		t.hp = mini(MAX_HP,maxi(was,0)+amount)
 		if was<=0:
 			p.revives = int(p.revives)+1
 			session.revived(by,target)
 		session.healed(target)
+		if by!=target and was>0: session.credit(by,{"heal":1})
 		var gained := int(t.hp)-was
 		if by==target: session.personal(by,"+%d HP  •  %d healthkit%s left"%[gained,int(p.kits),"" if int(p.kits)==1 else "s"])
 		else:
@@ -1321,7 +1323,8 @@ func _finish(id: int, victim: int, bone: String, dir: Vector3) -> void:
 	var enemy = enemies.get(victim)
 	if enemy==null: return
 	var push: Vector3 = dir*maxf(float(enemy.hit_sum),60.0)*1.9
-	session.fallen.rpc(victim,enemy.position,int(enemy.get_meta("kind")),enemy.rotation.y,push,bone)
+	session.credit_kill(id,enemy,bone)
+	session.fallen.rpc(victim,enemy.position,int(enemy.get_meta("net_kind",enemy.get_meta("kind"))),enemy.rotation.y,push,bone)
 	session.killed(id,victim)
 
 # ---------------------------------------------------------------- 0.41: what they notice
@@ -1407,6 +1410,20 @@ static var tick_trace := "--tick-trace" in OS.get_cmdline_user_args() or tick_pr
 static var tick_sums := {}
 const TICK_TRACE_MS := 8.0
 var _tt: Array = []
+## 0.97 (`--tick-profile`): a part of a tick that runs many times in it (once a figure) summed under `label`; `t0` its
+## start (Time.get_ticks_usec). Returns now, the next part's start.
+func _tt_part(label: String, t0: int) -> int:
+	var now := Time.get_ticks_usec()
+	var e: Array = tick_sums.get(label, [0.0, 0])
+	e[0] += (now - t0) / 1000.0
+	tick_sums[label] = e
+	return now
+## (Once a tick: the count each part's mean is over.)
+func _tt_parts_done(labels: Array) -> void:
+	for label in labels:
+		var e: Array = tick_sums.get(label, [0.0, 0])
+		e[1] += 1
+		tick_sums[label] = e
 func _tt_mark(label: String) -> void:
 	if tick_trace: _tt.append([label, Time.get_ticks_usec()])
 func _tt_report() -> void:

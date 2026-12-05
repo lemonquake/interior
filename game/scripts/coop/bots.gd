@@ -355,6 +355,8 @@ func _decide(b: Bot, p: Dictionary, now: float) -> void:
 					return
 	elif b.order!="":
 		b.order = ""
+	# 0.85: Survive the Night's jobs (scripts/coop/survive/survive_bots.gd): building, gathering, crafting, defending.
+	if mission.has_method("bot_decide") and mission.bot_decide(b,p,nearest): return
 	# Covering the leader: at their side, square to the threat.
 	if on_leader>=0 and b.leader!=b.id:
 		var threat_at: Vector3 = mission.enemies[on_leader].global_position
@@ -607,9 +609,14 @@ func _medic_near(b: Bot) -> bool:
 	return false
 
 func _move(b: Bot, p: Dictionary, delta: float) -> void:
+	# 0.85: a climb (a ladder, a lone wall) in Survive the Night moves the bot itself.
+	if mission.has_method("bot_move") and mission.bot_move(b,p,delta):
+		b.last_at = b.body.global_position
+		return
 	var me := b.body.global_position
 	# 0.50: in the school, the next point on the open stair when what it heads for is on another floor; 0.63: multi-tier Outer Street steering.
 	var dest: Vector3 = b.dest
+	if mission.has_method("bot_way"): dest = mission.bot_way(b,b.dest)
 	# 0.68: the hospital's floors.
 	if mission.stage==mission.RIPROOM and mission.riproom!=null: dest = mission.riproom.steer(me,b.dest,mission.flags)
 	elif mission.stage==mission.HOSPITAL and mission.hospital!=null: dest = mission.hospital.steer(me,b.dest,mission.flags)
@@ -756,6 +763,8 @@ func _aim_and_fire(b: Bot, p: Dictionary, delta: float, now: float) -> void:
 			b.burst = 0
 			b.next_shot += randf_range(.25,.45)
 	mission.fired(b.id)
+	# 0.88: its round seen on its way (scripts/gun_fx.gd, every game).
+	session.bot_shot(b.id,eye+line*.5,dir,"ar15" if b.gun.rifle else "glock17")
 	# (0.49: the same world a player's round meets: through walking boxes, onto what is drawn.)
 	var hit := InteriorSurfaces.seen_ray(get_world_3d().direct_space_state,eye,eye+dir*80.0,2|InteriorZombie.HITBOX|InteriorModelKit.SHOT_LAYER)
 	if hit.is_empty() or not (hit.collider as Node).has_meta("zombie"): return

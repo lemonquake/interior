@@ -348,5 +348,183 @@
   ],
   "tris": 692,
   "file": "res://assets/characters/gear/gear_backpack.glb"
+ },
+ {
+  "id": "cos_cap_red",
+  "slot": "head",
+  "name": "Red Cap",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2232,
+  "file": "res://assets/characters/gear/gear_cos_cap_red.glb"
+ },
+ {
+  "id": "cos_sunglasses",
+  "slot": "face",
+  "name": "Aviator Sunglasses",
+  "hides_hair": false,
+  "bones": [
+   "head"
+  ],
+  "tris": 3952,
+  "file": "res://assets/characters/gear/gear_cos_sunglasses.glb"
+ },
+ {
+  "id": "cos_balaclava",
+  "slot": "face",
+  "name": "Balaclava",
+  "hides_hair": true,
+  "bones": [
+   "chest",
+   "head",
+   "neck"
+  ],
+  "tris": 7560,
+  "file": "res://assets/characters/gear/gear_cos_balaclava.glb"
+ },
+ {
+  "id": "cos_cap_navy",
+  "slot": "head",
+  "name": "Navy Cap",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2232,
+  "file": "res://assets/characters/gear/gear_cos_cap_navy.glb"
+ },
+ {
+  "id": "cos_cap_olive",
+  "slot": "head",
+  "name": "Olive Cap",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2232,
+  "file": "res://assets/characters/gear/gear_cos_cap_olive.glb"
+ },
+ {
+  "id": "cos_beanie_red",
+  "slot": "head",
+  "name": "Red Beanie",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2160,
+  "file": "res://assets/characters/gear/gear_cos_beanie_red.glb"
+ },
+ {
+  "id": "cos_beanie_olive",
+  "slot": "head",
+  "name": "Olive Beanie",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2160,
+  "file": "res://assets/characters/gear/gear_cos_beanie_olive.glb"
+ },
+ {
+  "id": "cos_beanie_grey",
+  "slot": "head",
+  "name": "Grey Beanie",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2160,
+  "file": "res://assets/characters/gear/gear_cos_beanie_grey.glb"
+ },
+ {
+  "id": "cos_hardhat_white",
+  "slot": "head",
+  "name": "White Hard Hat",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 2972,
+  "file": "res://assets/characters/gear/gear_cos_hardhat_white.glb"
+ },
+ {
+  "id": "cos_bucket_hat",
+  "slot": "head",
+  "name": "Bucket Hat",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 4096,
+  "file": "res://assets/characters/gear/gear_cos_bucket_hat.glb"
+ },
+ {
+  "id": "cos_bucket_hat_camo",
+  "slot": "head",
+  "name": "Camo Bucket Hat",
+  "hides_hair": true,
+  "bones": [
+   "head"
+  ],
+  "tris": 4096,
+  "file": "res://assets/characters/gear/gear_cos_bucket_hat_camo.glb"
+ },
+ {
+  "id": "cos_headlamp",
+  "slot": "head",
+  "name": "Headlamp",
+  "hides_hair": false,
+  "bones": [
+   "head"
+  ],
+  "tris": 1224,
+  "file": "res://assets/characters/gear/gear_cos_headlamp.glb"
+ },
+ {
+  "id": "cos_bandana_red",
+  "slot": "face",
+  "name": "Red Bandana",
+  "hides_hair": false,
+  "bones": [
+   "head"
+  ],
+  "tris": 3312,
+  "file": "res://assets/characters/gear/gear_cos_bandana_red.glb"
+ },
+ {
+  "id": "cos_bandana_black",
+  "slot": "face",
+  "name": "Black Bandana",
+  "hides_hair": false,
+  "bones": [
+   "head"
+  ],
+  "tris": 3312,
+  "file": "res://assets/characters/gear/gear_cos_bandana_black.glb"
+ },
+ {
+  "id": "cos_surgical_mask",
+  "slot": "face",
+  "name": "Surgical Mask",
+  "hides_hair": false,
+  "bones": [
+   "head"
+  ],
+  "tris": 7308,
+  "file": "res://assets/characters/gear/gear_cos_surgical_mask.glb"
+ },
+ {
+  "id": "cos_glasses",
+  "slot": "face",
+  "name": "Glasses",
+  "hides_hair": false,
+  "bones": [
+   "head"
+  ],
+  "tris": 3868,
+  "file": "res://assets/characters/gear/gear_cos_glasses.glb"
  }
 ]

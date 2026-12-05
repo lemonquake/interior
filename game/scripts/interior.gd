@@ -272,6 +272,8 @@ func _ready() -> void:
 		coop.name = "Coop"
 		add_child(coop)
 		coop.setup(self)
+	Account.start()
+	if Account.ready_to_play(): _ensure_home_card()
 	_show_menu("home")
 	if "--autoplay" in OS.get_cmdline_user_args():
 		_play()
@@ -342,14 +344,22 @@ func _coop_jump_start(place: String) -> void:
 	coop.host()
 	if mode != "":
 		coop.set_mode(mode)
+	# 0.85: `--coop-jump=survive`: a Survive the Night game (no jump: it starts in the cabin).
+	if place == "survive":
+		coop.set_kind("survive")
 	for i in bots:
 		coop.add_bot()
 	coop.start_game()
 	for i in 30:
 		await get_tree().physics_frame
-	var reply: String = coop.mission.debug_command(1, "jump " + place)
-	coop.personal(1, reply)
-	print("INTERIOR_COOP_JUMP ", reply)
+	if place != "survive":
+		var reply: String = coop.mission.debug_command(1, "jump " + place)
+		coop.personal(1, reply)
+		print("INTERIOR_COOP_JUMP ", reply)
+	else:
+		while coop.mission == null:
+			await get_tree().physics_frame
+		print("INTERIOR_COOP_JUMP survive: %s" % str(coop.mission.get("survive")))
 	# (0.78: `--coop-then=<cmd>|<cmd>`: debug commands run once the jump has settled, a few seconds apart; for
 	# reproducing a jump made from inside a place in the built game, as the debug menu makes it.)
 	for a in OS.get_cmdline_user_args():
@@ -783,11 +793,17 @@ func _button(text: String, callable: Callable) -> Button:
 	return button
 
 func _show_menu(kind: String) -> void:
-	if mobile: Engine.max_fps = 30
+	# 0.94: menus on phones at 60 (they were held at 30: every screen between games felt slow).
+	if mobile: Engine.max_fps = 60
+	# 0.94: the Profile and the Multiplayer screen cover the whole window: the town behind them isn't drawn (their own
+	# 3D, the turntable and the squad room, are SubViewports with their own worlds and go on). Menus 190 -> see 0.94.
+	get_viewport().disable_3d = kind in ["profile", "multiplayer"] and not started
 	if kind == "options" and current_menu != "options":
 		# 0.67: Options from the squad game's pause goes back to that pause.
 		_options_return = ("coop_pause" if current_menu == "coop_pause" else "pause") if started else "home"
 	current_menu = kind
+	# 0.94: back at a menu after leaving a game: that game's Coin Rewards, once.
+	if kind in ["home", "multiplayer"] and not started: Rewards.show_pending.call_deferred()
 	player.playing = false
 	player.release_object()
 	touch.set_enabled(false)
@@ -804,6 +820,14 @@ func _show_menu(kind: String) -> void:
 		child.queue_free()
 	menu.show()
 	if coop != null and kind != "multiplayer": coop.hide_lobby_ui()
+	# 0.89: the account's screens (sign-in, Profile and the Sleepy Store) and the player card on the home screen.
+	if kind != "profile" and is_instance_valid(profile_ui): profile_ui.hide()
+	if is_instance_valid(home_card): home_card.visible = kind == "home" and Account.ready_to_play()
+	if kind == "home" and not Account.ready_to_play():
+		menu.hide()
+		menu_blood.visible = false
+		_show_login()
+		return
 	# 0.54: cut from the dark, a hairline at the edge, a rust rule along the top (SleepType.panel).
 	var panel := SleepType.panel(34, 24, 2)
 	panel.content_margin_top = 44
@@ -833,8 +857,14 @@ func _show_menu(kind: String) -> void:
 		# 0.66 (owner: "DISABLE the Single Player for now, so the PLAY NOW heads straight to Multiplayer"): Play opens
 		# the squad game's lobby; the solo game has no button.
 		_home_button("Play", coop.page if coop != null else _play)
+		_home_button("Profile", func(): open_profile("overview"))
+		_home_button("Sleepy Store", func(): open_profile("store"))
 		_home_button("Options", func(): _show_menu("options"))
 		if not mobile: _home_button("Quit", func(): get_tree().quit())
+	elif kind == "profile":
+		menu.hide()
+		menu_blood.visible = false
+		_show_profile()
 	elif kind == "multiplayer" and coop != null:
 		# 0.45: its own full-screen layout (scripts/coop/lobby_ui.gd), not the centred window.
 		menu.hide()
@@ -894,6 +924,77 @@ func _layout_menu() -> void:
 ## The buttons now in the menu (for the flashlight cursor), however deep (the options' grid holds some).
 func _menu_buttons() -> Array:
 	return menu_content.find_children("*", "BaseButton", true, false)
+
+## 0.89: the account screens (scripts/account/): signing in before the home menu, the Profile page (its tabs: overview,
+## customize, store, account) and the player card at the home screen's top right.
+const LoginUIScript := preload("res://scripts/account/login_ui.gd")
+const ProfileUIScript := preload("res://scripts/account/profile_ui.gd")
+const HomeCardScript := preload("res://scripts/account/home_card.gd")
+var login_ui: Control
+var profile_ui: Control
+var home_card: Control
+var _profile_tab := "overview"
+
+func _show_login() -> void:
+	if is_instance_valid(login_ui): return
+	login_ui = LoginUIScript.new()
+	login_ui.mobile = mobile
+	ui.add_child(login_ui)
+	login_ui.done.connect(func():
+		_ensure_home_card()
+		_show_menu("home"))
+	if not Account.signed_in.is_connected(_signed_in_elsewhere): Account.signed_in.connect(_signed_in_elsewhere, CONNECT_ONE_SHOT)
+
+## A remembered sign-in came back from the server while the sign-in screen was up.
+func _signed_in_elsewhere() -> void:
+	if is_instance_valid(login_ui) and Account.ready_to_play():
+		login_ui._leave()
+
+func _ensure_home_card() -> void:
+	if is_instance_valid(home_card) or control_lab: return
+	home_card = HomeCardScript.new()
+	home_card.main = self
+	ui.add_child(home_card)
+	home_card.visible = current_menu == "home"
+
+## 0.94: the Profile and the Sleepy Store open from everywhere they are offered: the home screen and the Multiplayer
+## screen, inside a room too (over the room, which stays open: a look changed there reaches the room at once through
+## session._account_changed). Back returns to where it was opened from.
+var _profile_from := "home"
+func open_profile(tab := "overview", from := "") -> void:
+	_profile_tab = tab
+	if from == "":
+		from = "multiplayer" if coop != null and (coop.peer != null or (coop.ui != null and coop.ui.visible)) else "home"
+	_profile_from = from
+	_show_menu("profile")
+	if is_instance_valid(profile_ui) and profile_ui.visible: profile_ui.show_tab(tab)
+
+## Back from the Profile: to the screen it was opened from (a room's screen if the room is still open).
+func close_profile() -> void:
+	if is_instance_valid(profile_ui): profile_ui.hide()
+	if coop != null and coop.active: return
+	var to := _profile_from
+	if to == "multiplayer" and coop == null: to = "home"
+	if coop != null and coop.peer != null: to = "multiplayer"
+	_show_menu(to)
+
+## A game began (the host started it) while the Profile was up: it goes, the game shows.
+func profile_away_for_game() -> void:
+	if is_instance_valid(profile_ui) and profile_ui.visible:
+		profile_ui._end_try()
+		profile_ui.hide()
+
+## Signing out or deleting the account from the Profile inside a room leaves the room first.
+func leave_room_for_account() -> void:
+	if coop != null and coop.peer != null: coop.end_session()
+
+func _show_profile() -> void:
+	if not is_instance_valid(profile_ui):
+		profile_ui = ProfileUIScript.new()
+		profile_ui.main = self
+		profile_ui.mobile = mobile
+		ui.add_child(profile_ui)
+	profile_ui.show_tab(_profile_tab)
 
 func _home_button(text: String, callback: Callable) -> void:
 	var button := _button(text, callback)
@@ -1033,8 +1134,14 @@ func _build_options() -> void:
 		menu_content.add_child(note)
 	_button("Back", func(): _show_menu(_options_return))
 
+## 0.94: a phone plays at its screen's own rate (90 and 120 Hz screens were held at 60), at least 60, at most 120.
+func phone_cap() -> int:
+	var hz := DisplayServer.screen_get_refresh_rate()
+	return clampi(int(round(hz)) if hz > 0.0 else 60, 60, 120)
+
 func _play() -> void:
-	Engine.max_fps = 60 if mobile else 120
+	get_viewport().disable_3d = false
+	Engine.max_fps = phone_cap() if mobile else 120
 	if is_instance_valid(performance):
 		performance.apply_frame_cap(performance.frame_cap)
 	if menu_street != null and menu_street.active:
@@ -1064,7 +1171,7 @@ func _restart() -> void:
 func _apply_quality(index: int) -> void:
 	# Tiers: 0 Low, 1 Medium, 2 High (desktop default), 3 Ultra (desktop only).
 	quality = clampi(index, 0, 2 if mobile else 3)
-	Engine.max_fps = 60 if mobile else 120
+	Engine.max_fps = phone_cap() if mobile else 120
 	var lighting := InteriorLighting.find_in(room) if room != null else null
 	if lighting != null:
 		lighting.mobile = mobile
@@ -1092,7 +1199,7 @@ func _apply_quality(index: int) -> void:
 	if is_instance_valid(stream):
 		stream.set_quality(quality)
 	if mobile and not player.playing:
-		Engine.max_fps = 30
+		Engine.max_fps = 60
 
 func _notification(what: int) -> void:
 	if not mobile or not is_instance_valid(player) or menu == null or has_meta("performance_audit"):

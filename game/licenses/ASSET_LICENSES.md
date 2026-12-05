@@ -53,3 +53,18 @@ Canal settlement 0.16: new Poly Haven CC0 trashbag and wooden crate models,
 existing credited foliage and props, original architecture and graffiti, and
 surface-specific footstep derivatives of Kenney CC0 recordings. See CANAL.md
 and game/assets/models/canal/*/source.json for provenance and file hashes.
+
+Survive the Night forest 0.85: CC0 vegetation from OpenGameArt, converted for the
+game (real size, upright, one alpha-cut material each, shared textures):
+Free isometric plants-pack by rubberduck, models and textures by Yughues (Nobiax)
+(canopy trees, small palms, bamboo, monstera, shrubs, bushes, weeds, grass, ferns),
+Palm tree v2 by Yughues (Nobiax) (coconut palm), and tree by atze with a Yughues
+texture (leafy trees). All CC0 1.0. Pages, archive hashes and the changes are in
+game/assets/models/forest/source.json.
+
+Survive the Night stalkers 0.95: the Flyer's wings are cut from Vampire Bat
+(Animated) by rubberduck (OpenGameArt, CC0 1.0): the wings and their clips kept,
+the rest of the bat removed, the hide recoloured. Page, archive hash and the
+changes are in game/assets/characters/flyer/source.json. The stalkers' sounds
+(game/assets/audio/stalkers/) are made by tools/stalker_sounds.py from recordings
+the game already credits, and from shaped noise.

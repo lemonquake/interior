@@ -1,0 +1,2222 @@
+{
+ "_doc": "0.94 rewards (tools/progress/build_progress.py writes this; edit there). Read by the game and the accounts server.",
+ "version": 1,
+ "events": {
+  "kill": {
+   "coins": 1,
+   "xp": 8,
+   "stat": "kills",
+   "per_min": 90,
+   "burst": 60
+  },
+  "headshot": {
+   "coins": 1,
+   "xp": 4,
+   "stat": "headshots",
+   "per_min": 90,
+   "burst": 60
+  },
+  "special": {
+   "coins": 5,
+   "xp": 20,
+   "stat": "special",
+   "per_min": 30,
+   "burst": 15
+  },
+  "boss": {
+   "coins": 50,
+   "xp": 200,
+   "stat": "boss",
+   "per_min": 2,
+   "burst": 3
+  },
+  "pk": {
+   "coins": 10,
+   "xp": 40,
+   "stat": "pk",
+   "per_min": 30,
+   "burst": 10
+  },
+  "pk_head": {
+   "coins": 5,
+   "xp": 10,
+   "stat": "pk_head",
+   "per_min": 30,
+   "burst": 10
+  },
+  "revive": {
+   "coins": 5,
+   "xp": 30,
+   "stat": "revives",
+   "per_min": 8,
+   "burst": 5
+  },
+  "heal": {
+   "coins": 2,
+   "xp": 10,
+   "stat": "heals",
+   "per_min": 8,
+   "burst": 5
+  },
+  "built": {
+   "coins": 0,
+   "xp": 1,
+   "stat": "built",
+   "per_min": 60,
+   "burst": 60
+  },
+  "night": {
+   "coins": 20,
+   "xp": 120,
+   "stat": "nights",
+   "per_min": 0.5,
+   "burst": 1,
+   "scale": "run_count"
+  },
+  "chapter": {
+   "coins": 50,
+   "xp": 150,
+   "stat": "chapters",
+   "per_min": 0.5,
+   "burst": 1
+  },
+  "round": {
+   "coins": 15,
+   "xp": 40,
+   "stat": "rounds",
+   "per_min": 1,
+   "burst": 1
+  },
+  "grenade_kill": {
+   "coins": 0,
+   "xp": 0,
+   "stat": "grenade_kills",
+   "per_min": 90,
+   "burst": 60
+  }
+ },
+ "prefixed": {
+  "k.": {
+   "keys": [
+    "runner",
+    "berserker",
+    "armored",
+    "jumper",
+    "spitter",
+    "screamer",
+    "bloater",
+    "iron",
+    "climber",
+    "charger",
+    "burrower",
+    "breaker",
+    "titan",
+    "lucky",
+    "heavyarm"
+   ],
+   "per_min": 90,
+   "burst": 60
+  },
+  "w.": {
+   "keys": [
+    "pistol",
+    "smg",
+    "rifle",
+    "shotgun",
+    "sniper",
+    "grenade"
+   ],
+   "per_min": 90,
+   "burst": 60
+  },
+  "ch.": {
+   "keys": [
+    "mart",
+    "school",
+    "outer",
+    "hospital",
+    "riproom"
+   ],
+   "per_min": 0.5,
+   "burst": 1
+  },
+  "chh.": {
+   "keys": [
+    "mart",
+    "school",
+    "outer",
+    "hospital",
+    "riproom"
+   ],
+   "per_min": 0.5,
+   "burst": 1
+  },
+  "x.": {
+   "keys": [
+    "sentry",
+    "flood",
+    "trap",
+    "supply",
+    "streak5"
+   ],
+   "per_min": 20,
+   "burst": 20
+  }
+ },
+ "end": {
+  "win": {
+   "coins": 75,
+   "xp": 250
+  },
+  "first_win": {
+   "coins": 75,
+   "xp": 0
+  },
+  "minute_xp": 12,
+  "base_xp": 60,
+  "min_seconds": 45,
+  "party_share": 0.1,
+  "accolade": {
+   "coins": 25,
+   "xp": 50
+  },
+  "level_coins": 100
+ },
+ "accolades": {
+  "mvp": "MVP",
+  "kills": "Most kills",
+  "heads": "Most headshots",
+  "revives": "Most revives",
+  "built": "Most built",
+  "damage": "Most damage",
+  "streak": "Longest streak"
+ },
+ "achievements": [
+  {
+   "id": "kills_1",
+   "name": "First Infected",
+   "desc": "Kill an infected.",
+   "stat": "kills",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "kills_50",
+   "name": "50 Infected",
+   "desc": "Kill 50 infected.",
+   "stat": "kills",
+   "goal": 50,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "kills_250",
+   "name": "250 Infected",
+   "desc": "Kill 250 infected.",
+   "stat": "kills",
+   "goal": 250,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "kills_1000",
+   "name": "1,000 Infected",
+   "desc": "Kill 1,000 infected.",
+   "stat": "kills",
+   "goal": 1000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "kills_2500",
+   "name": "2,500 Infected",
+   "desc": "Kill 2,500 infected.",
+   "stat": "kills",
+   "goal": 2500,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "kills_5000",
+   "name": "5,000 Infected",
+   "desc": "Kill 5,000 infected.",
+   "stat": "kills",
+   "goal": 5000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "kills_10000",
+   "name": "10,000 Infected",
+   "desc": "Kill 10,000 infected.",
+   "stat": "kills",
+   "goal": 10000,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "kills_25000",
+   "name": "25,000 Infected",
+   "desc": "Kill 25,000 infected.",
+   "stat": "kills",
+   "goal": 25000,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "heads_10",
+   "name": "10 Headshots",
+   "desc": "Kill 10 infected with a shot to the head.",
+   "stat": "headshots",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "heads_100",
+   "name": "100 Headshots",
+   "desc": "Kill 100 infected with a shot to the head.",
+   "stat": "headshots",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "heads_500",
+   "name": "500 Headshots",
+   "desc": "Kill 500 infected with a shot to the head.",
+   "stat": "headshots",
+   "goal": 500,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "heads_2000",
+   "name": "2,000 Headshots",
+   "desc": "Kill 2,000 infected with a shot to the head.",
+   "stat": "headshots",
+   "goal": 2000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "heads_5000",
+   "name": "5,000 Headshots",
+   "desc": "Kill 5,000 infected with a shot to the head.",
+   "stat": "headshots",
+   "goal": 5000,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "nades_10",
+   "name": "10 Grenade Kills",
+   "desc": "Kill 10 infected with grenades.",
+   "stat": "grenade_kills",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "nades_100",
+   "name": "100 Grenade Kills",
+   "desc": "Kill 100 infected with grenades.",
+   "stat": "grenade_kills",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "nades_500",
+   "name": "500 Grenade Kills",
+   "desc": "Kill 500 infected with grenades.",
+   "stat": "grenade_kills",
+   "goal": 500,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "special_1",
+   "name": "First Special",
+   "desc": "Kill a special infected.",
+   "stat": "special",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "special_25",
+   "name": "25 Specials",
+   "desc": "Kill 25 special infected.",
+   "stat": "special",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "special_100",
+   "name": "100 Specials",
+   "desc": "Kill 100 special infected.",
+   "stat": "special",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Infected",
+   "title": false
+  },
+  {
+   "id": "special_500",
+   "name": "500 Specials",
+   "desc": "Kill 500 special infected.",
+   "stat": "special",
+   "goal": 500,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "special_1500",
+   "name": "1,500 Specials",
+   "desc": "Kill 1,500 special infected.",
+   "stat": "special",
+   "goal": 1500,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Infected",
+   "title": true
+  },
+  {
+   "id": "k_runner_1",
+   "name": "Runner",
+   "desc": "Kill a Runner.",
+   "stat": "k.runner",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_runner_100",
+   "name": "100 Runners",
+   "desc": "Kill 100 Runners.",
+   "stat": "k.runner",
+   "goal": 100,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_berserker_1",
+   "name": "Berserker",
+   "desc": "Kill a Berserker.",
+   "stat": "k.berserker",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_berserker_25",
+   "name": "25 Berserkers",
+   "desc": "Kill 25 Berserkers.",
+   "stat": "k.berserker",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_armored_1",
+   "name": "Armored",
+   "desc": "Kill a Armored.",
+   "stat": "k.armored",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_armored_50",
+   "name": "50 Armoreds",
+   "desc": "Kill 50 Armoreds.",
+   "stat": "k.armored",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_jumper_1",
+   "name": "Jumper",
+   "desc": "Kill a Jumper.",
+   "stat": "k.jumper",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_jumper_50",
+   "name": "50 Jumpers",
+   "desc": "Kill 50 Jumpers.",
+   "stat": "k.jumper",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_spitter_1",
+   "name": "Spitter",
+   "desc": "Kill a Spitter.",
+   "stat": "k.spitter",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_spitter_50",
+   "name": "50 Spitters",
+   "desc": "Kill 50 Spitters.",
+   "stat": "k.spitter",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_screamer_1",
+   "name": "Screamer",
+   "desc": "Kill a Screamer.",
+   "stat": "k.screamer",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_screamer_50",
+   "name": "50 Screamers",
+   "desc": "Kill 50 Screamers.",
+   "stat": "k.screamer",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_bloater_1",
+   "name": "Bloater",
+   "desc": "Kill a Bloater.",
+   "stat": "k.bloater",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_bloater_50",
+   "name": "50 Bloaters",
+   "desc": "Kill 50 Bloaters.",
+   "stat": "k.bloater",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_iron_1",
+   "name": "Iron Helmet",
+   "desc": "Kill a Iron Helmet.",
+   "stat": "k.iron",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_iron_50",
+   "name": "50 Iron Helmets",
+   "desc": "Kill 50 Iron Helmets.",
+   "stat": "k.iron",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_climber_1",
+   "name": "Climber",
+   "desc": "Kill a Climber.",
+   "stat": "k.climber",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_climber_50",
+   "name": "50 Climbers",
+   "desc": "Kill 50 Climbers.",
+   "stat": "k.climber",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_charger_1",
+   "name": "Charger",
+   "desc": "Kill a Charger.",
+   "stat": "k.charger",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_charger_50",
+   "name": "50 Chargers",
+   "desc": "Kill 50 Chargers.",
+   "stat": "k.charger",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_burrower_1",
+   "name": "Burrower",
+   "desc": "Kill a Burrower.",
+   "stat": "k.burrower",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_burrower_50",
+   "name": "50 Burrowers",
+   "desc": "Kill 50 Burrowers.",
+   "stat": "k.burrower",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_breaker_1",
+   "name": "Breaker",
+   "desc": "Kill a Breaker.",
+   "stat": "k.breaker",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_breaker_50",
+   "name": "50 Breakers",
+   "desc": "Kill 50 Breakers.",
+   "stat": "k.breaker",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "k_titan_1",
+   "name": "Titan",
+   "desc": "Kill a Titan.",
+   "stat": "k.titan",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_titan_10",
+   "name": "10 Titans",
+   "desc": "Kill 10 Titans.",
+   "stat": "k.titan",
+   "goal": 10,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_lucky_1",
+   "name": "Doctor Lucky",
+   "desc": "Kill Doctor Lucky.",
+   "stat": "k.lucky",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_lucky_10",
+   "name": "Doctor Lucky 10 Times",
+   "desc": "Kill Doctor Lucky 10 times.",
+   "stat": "k.lucky",
+   "goal": 10,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_heavyarm_1",
+   "name": "Heavy-arm",
+   "desc": "Kill Heavy-arm.",
+   "stat": "k.heavyarm",
+   "goal": 1,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "k_heavyarm_5",
+   "name": "Heavy-arm Five Times",
+   "desc": "Kill Heavy-arm five times.",
+   "stat": "k.heavyarm",
+   "goal": 5,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "boss_1",
+   "name": "First Boss",
+   "desc": "Kill a boss.",
+   "stat": "boss",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "boss_10",
+   "name": "10 Bosses",
+   "desc": "Kill 10 bosses.",
+   "stat": "boss",
+   "goal": 10,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Specials",
+   "title": false
+  },
+  {
+   "id": "boss_50",
+   "name": "50 Bosses",
+   "desc": "Kill 50 bosses.",
+   "stat": "boss",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Specials",
+   "title": true
+  },
+  {
+   "id": "ch_mart",
+   "name": "Cleared Store Road",
+   "desc": "Clear Store Road in Story Missions.",
+   "stat": "ch.mart",
+   "goal": 1,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Story Missions",
+   "title": false
+  },
+  {
+   "id": "chh_mart",
+   "name": "Cleared Store Road on Hard",
+   "desc": "Clear Store Road in Story Missions on Hard.",
+   "stat": "chh.mart",
+   "goal": 1,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Story Missions",
+   "title": true
+  },
+  {
+   "id": "ch_school",
+   "name": "Cleared PILCST",
+   "desc": "Clear PILCST in Story Missions.",
+   "stat": "ch.school",
+   "goal": 1,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Story Missions",
+   "title": false
+  },
+  {
+   "id": "chh_school",
+   "name": "Cleared PILCST on Hard",
+   "desc": "Clear PILCST in Story Missions on Hard.",
+   "stat": "chh.school",
+   "goal": 1,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Story Missions",
+   "title": true
+  },
+  {
+   "id": "ch_outer",
+   "name": "Cleared Outer Street",
+   "desc": "Clear Outer Street in Story Missions.",
+   "stat": "ch.outer",
+   "goal": 1,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Story Missions",
+   "title": false
+  },
+  {
+   "id": "chh_outer",
+   "name": "Cleared Outer Street on Hard",
+   "desc": "Clear Outer Street in Story Missions on Hard.",
+   "stat": "chh.outer",
+   "goal": 1,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Story Missions",
+   "title": true
+  },
+  {
+   "id": "ch_hospital",
+   "name": "Cleared the Hospital",
+   "desc": "Clear the Hospital in Story Missions.",
+   "stat": "ch.hospital",
+   "goal": 1,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Story Missions",
+   "title": false
+  },
+  {
+   "id": "chh_hospital",
+   "name": "Cleared the Hospital on Hard",
+   "desc": "Clear the Hospital in Story Missions on Hard.",
+   "stat": "chh.hospital",
+   "goal": 1,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Story Missions",
+   "title": true
+  },
+  {
+   "id": "ch_riproom",
+   "name": "Cleared the Rip Room",
+   "desc": "Clear the Rip Room in Story Missions.",
+   "stat": "ch.riproom",
+   "goal": 1,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Story Missions",
+   "title": true
+  },
+  {
+   "id": "chh_riproom",
+   "name": "Cleared the Rip Room on Hard",
+   "desc": "Clear the Rip Room in Story Missions on Hard.",
+   "stat": "chh.riproom",
+   "goal": 1,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Story Missions",
+   "title": true
+  },
+  {
+   "id": "chapters_10",
+   "name": "10 Chapters",
+   "desc": "Clear 10 chapters in Story Missions.",
+   "stat": "chapters",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Story Missions",
+   "title": false
+  },
+  {
+   "id": "chapters_50",
+   "name": "50 Chapters",
+   "desc": "Clear 50 chapters in Story Missions.",
+   "stat": "chapters",
+   "goal": 50,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Story Missions",
+   "title": false
+  },
+  {
+   "id": "night_1",
+   "name": "Night 1",
+   "desc": "Survive night 1 in one game of Survive the Night.",
+   "stat": "best.nights",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "night_3",
+   "name": "Night 3",
+   "desc": "Survive night 3 in one game of Survive the Night.",
+   "stat": "best.nights",
+   "goal": 3,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "night_5",
+   "name": "Night 5",
+   "desc": "Survive night 5 in one game of Survive the Night.",
+   "stat": "best.nights",
+   "goal": 5,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "night_7",
+   "name": "Night 7",
+   "desc": "Survive night 7 in one game of Survive the Night.",
+   "stat": "best.nights",
+   "goal": 7,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "night_10",
+   "name": "Night 10",
+   "desc": "Survive night 10 in one game of Survive the Night.",
+   "stat": "best.nights",
+   "goal": 10,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Survive the Night",
+   "title": true
+  },
+  {
+   "id": "night_15",
+   "name": "Night 15",
+   "desc": "Survive night 15 in one game of Survive the Night.",
+   "stat": "best.nights",
+   "goal": 15,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Survive the Night",
+   "title": true
+  },
+  {
+   "id": "night_20",
+   "name": "Night 20",
+   "desc": "Survive night 20 in one game of Survive the Night.",
+   "stat": "best.nights",
+   "goal": 20,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Survive the Night",
+   "title": true
+  },
+  {
+   "id": "nights_10",
+   "name": "10 Nights",
+   "desc": "Survive 10 nights in Survive the Night.",
+   "stat": "nights",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "nights_50",
+   "name": "50 Nights",
+   "desc": "Survive 50 nights in Survive the Night.",
+   "stat": "nights",
+   "goal": 50,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "nights_200",
+   "name": "200 Nights",
+   "desc": "Survive 200 nights in Survive the Night.",
+   "stat": "nights",
+   "goal": 200,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Survive the Night",
+   "title": true
+  },
+  {
+   "id": "built_25",
+   "name": "25 Built",
+   "desc": "Build 25 pieces.",
+   "stat": "built",
+   "goal": 25,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "built_250",
+   "name": "250 Built",
+   "desc": "Build 250 pieces.",
+   "stat": "built",
+   "goal": 250,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "built_1000",
+   "name": "1,000 Built",
+   "desc": "Build 1,000 pieces.",
+   "stat": "built",
+   "goal": 1000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "built_5000",
+   "name": "5,000 Built",
+   "desc": "Build 5,000 pieces.",
+   "stat": "built",
+   "goal": 5000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Survive the Night",
+   "title": true
+  },
+  {
+   "id": "x_sentry_1",
+   "name": "Sentry Gun",
+   "desc": "Put up a sentry gun.",
+   "stat": "x.sentry",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "x_sentry_25",
+   "name": "25 Sentry Guns",
+   "desc": "Put up 25 sentry guns.",
+   "stat": "x.sentry",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "x_flood_1",
+   "name": "Floodlight",
+   "desc": "Put up a floodlight.",
+   "stat": "x.flood",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "x_flood_25",
+   "name": "25 Floodlights",
+   "desc": "Put up 25 floodlights.",
+   "stat": "x.flood",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "x_trap_1",
+   "name": "Spike Trap",
+   "desc": "Put up a spike trap.",
+   "stat": "x.trap",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "x_trap_50",
+   "name": "50 Spike Traps",
+   "desc": "Put up 50 spike traps.",
+   "stat": "x.trap",
+   "goal": 50,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "supply_1",
+   "name": "Supply Drop",
+   "desc": "Open a supply drop.",
+   "stat": "x.supply",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "supply_25",
+   "name": "25 Supply Drops",
+   "desc": "Open 25 supply drops.",
+   "stat": "x.supply",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Survive the Night",
+   "title": false
+  },
+  {
+   "id": "pk_1",
+   "name": "First Player Kill",
+   "desc": "Kill a player in PvP.",
+   "stat": "pk",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pk_25",
+   "name": "25 Player Kills",
+   "desc": "Kill 25 players in PvP.",
+   "stat": "pk",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pk_100",
+   "name": "100 Player Kills",
+   "desc": "Kill 100 players in PvP.",
+   "stat": "pk",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pk_500",
+   "name": "500 Player Kills",
+   "desc": "Kill 500 players in PvP.",
+   "stat": "pk",
+   "goal": 500,
+   "tier": "gold",
+   "coins": 200,
+   "group": "PvP",
+   "title": true
+  },
+  {
+   "id": "pk_2000",
+   "name": "2,000 Player Kills",
+   "desc": "Kill 2,000 players in PvP.",
+   "stat": "pk",
+   "goal": 2000,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "PvP",
+   "title": true
+  },
+  {
+   "id": "pkhead_10",
+   "name": "10 PvP Headshots",
+   "desc": "Kill 10 players in PvP with a shot to the head.",
+   "stat": "pk_head",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pkhead_100",
+   "name": "100 PvP Headshots",
+   "desc": "Kill 100 players in PvP with a shot to the head.",
+   "stat": "pk_head",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pkhead_500",
+   "name": "500 PvP Headshots",
+   "desc": "Kill 500 players in PvP with a shot to the head.",
+   "stat": "pk_head",
+   "goal": 500,
+   "tier": "gold",
+   "coins": 200,
+   "group": "PvP",
+   "title": true
+  },
+  {
+   "id": "pvpwins_1",
+   "name": "First PvP Win",
+   "desc": "Win a PvP match.",
+   "stat": "pvp.wins",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pvpwins_10",
+   "name": "10 PvP Wins",
+   "desc": "Win 10 PvP matches.",
+   "stat": "pvp.wins",
+   "goal": 10,
+   "tier": "silver",
+   "coins": 75,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pvpwins_50",
+   "name": "50 PvP Wins",
+   "desc": "Win 50 PvP matches.",
+   "stat": "pvp.wins",
+   "goal": 50,
+   "tier": "silver",
+   "coins": 75,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "pvpwins_100",
+   "name": "100 PvP Wins",
+   "desc": "Win 100 PvP matches.",
+   "stat": "pvp.wins",
+   "goal": 100,
+   "tier": "gold",
+   "coins": 200,
+   "group": "PvP",
+   "title": true
+  },
+  {
+   "id": "rounds_10",
+   "name": "10 Rounds Won",
+   "desc": "Win 10 PvP rounds.",
+   "stat": "rounds",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "rounds_100",
+   "name": "100 Rounds Won",
+   "desc": "Win 100 PvP rounds.",
+   "stat": "rounds",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "streak_1",
+   "name": "Five in a Row",
+   "desc": "Kill five players in PvP without going down.",
+   "stat": "x.streak5",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "streak_25",
+   "name": "25 Times Five in a Row",
+   "desc": "Kill five players in PvP without going down, 25 times.",
+   "stat": "x.streak5",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "PvP",
+   "title": false
+  },
+  {
+   "id": "revives_1",
+   "name": "First Revive",
+   "desc": "Revive a teammate.",
+   "stat": "revives",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Squad",
+   "title": false
+  },
+  {
+   "id": "revives_25",
+   "name": "25 Revives",
+   "desc": "Revive 25 teammates.",
+   "stat": "revives",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Squad",
+   "title": false
+  },
+  {
+   "id": "revives_100",
+   "name": "100 Revives",
+   "desc": "Revive 100 teammates.",
+   "stat": "revives",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Squad",
+   "title": false
+  },
+  {
+   "id": "revives_500",
+   "name": "500 Revives",
+   "desc": "Revive 500 teammates.",
+   "stat": "revives",
+   "goal": 500,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Squad",
+   "title": true
+  },
+  {
+   "id": "heals_10",
+   "name": "10 Heals",
+   "desc": "Heal teammates 10 times.",
+   "stat": "heals",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Squad",
+   "title": false
+  },
+  {
+   "id": "heals_100",
+   "name": "100 Heals",
+   "desc": "Heal teammates 100 times.",
+   "stat": "heals",
+   "goal": 100,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Squad",
+   "title": false
+  },
+  {
+   "id": "heals_500",
+   "name": "500 Heals",
+   "desc": "Heal teammates 500 times.",
+   "stat": "heals",
+   "goal": 500,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Squad",
+   "title": true
+  },
+  {
+   "id": "party_1",
+   "name": "With Friends",
+   "desc": "Play a game in a party.",
+   "stat": "x.party",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Squad",
+   "title": false
+  },
+  {
+   "id": "party_25",
+   "name": "25 Games With Friends",
+   "desc": "Play 25 games in a party.",
+   "stat": "x.party",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Squad",
+   "title": false
+  },
+  {
+   "id": "matches_1",
+   "name": "First Game",
+   "desc": "Finish a game.",
+   "stat": "matches",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "matches_10",
+   "name": "10 Games",
+   "desc": "Finish 10 games.",
+   "stat": "matches",
+   "goal": 10,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "matches_50",
+   "name": "50 Games",
+   "desc": "Finish 50 games.",
+   "stat": "matches",
+   "goal": 50,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "matches_100",
+   "name": "100 Games",
+   "desc": "Finish 100 games.",
+   "stat": "matches",
+   "goal": 100,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "matches_500",
+   "name": "500 Games",
+   "desc": "Finish 500 games.",
+   "stat": "matches",
+   "goal": 500,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "wins_1",
+   "name": "First Win",
+   "desc": "Win a game.",
+   "stat": "wins",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "wins_25",
+   "name": "25 Wins",
+   "desc": "Win 25 games.",
+   "stat": "wins",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "wins_100",
+   "name": "100 Wins",
+   "desc": "Win 100 games.",
+   "stat": "wins",
+   "goal": 100,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "hours_1",
+   "name": "1 Hour",
+   "desc": "Play for 1 hour.",
+   "stat": "time",
+   "goal": 3600,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "hours_10",
+   "name": "10 Hours",
+   "desc": "Play for 10 hours.",
+   "stat": "time",
+   "goal": 36000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "hours_50",
+   "name": "50 Hours",
+   "desc": "Play for 50 hours.",
+   "stat": "time",
+   "goal": 180000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "hours_100",
+   "name": "100 Hours",
+   "desc": "Play for 100 hours.",
+   "stat": "time",
+   "goal": 360000,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "mode_mission",
+   "name": "Story Missions",
+   "desc": "Finish a game of Story Missions.",
+   "stat": "mission.matches",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "mode_survive",
+   "name": "Survive the Night",
+   "desc": "Finish a game of Survive the Night.",
+   "stat": "survive.matches",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "mode_pvp",
+   "name": "Survive the Night PvP",
+   "desc": "Finish a game of Survive the Night PvP.",
+   "stat": "pvp.matches",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "level_5",
+   "name": "Level 5",
+   "desc": "Reach level 5.",
+   "stat": "level",
+   "goal": 5,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "level_10",
+   "name": "Level 10",
+   "desc": "Reach level 10.",
+   "stat": "level",
+   "goal": 10,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "level_20",
+   "name": "Level 20",
+   "desc": "Reach level 20.",
+   "stat": "level",
+   "goal": 20,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "level_30",
+   "name": "Level 30",
+   "desc": "Reach level 30.",
+   "stat": "level",
+   "goal": 30,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "level_40",
+   "name": "Level 40",
+   "desc": "Reach level 40.",
+   "stat": "level",
+   "goal": 40,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "level_50",
+   "name": "Level 50",
+   "desc": "Reach level 50.",
+   "stat": "level",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "level_60",
+   "name": "Level 60",
+   "desc": "Reach level 60.",
+   "stat": "level",
+   "goal": 60,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "level_70",
+   "name": "Level 70",
+   "desc": "Reach level 70.",
+   "stat": "level",
+   "goal": 70,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "level_80",
+   "name": "Level 80",
+   "desc": "Reach level 80.",
+   "stat": "level",
+   "goal": 80,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "level_90",
+   "name": "Level 90",
+   "desc": "Reach level 90.",
+   "stat": "level",
+   "goal": 90,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "level_100",
+   "name": "Level 100",
+   "desc": "Reach level 100.",
+   "stat": "level",
+   "goal": 100,
+   "tier": "platinum",
+   "coins": 500,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "owned_1",
+   "name": "First Purchase",
+   "desc": "Buy something in the Sleepy Store.",
+   "stat": "owned",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "owned_10",
+   "name": "10 Store Items",
+   "desc": "Own 10 items from the Sleepy Store.",
+   "stat": "owned",
+   "goal": 10,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "owned_25",
+   "name": "25 Store Items",
+   "desc": "Own 25 items from the Sleepy Store.",
+   "stat": "owned",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "owned_50",
+   "name": "50 Store Items",
+   "desc": "Own 50 items from the Sleepy Store.",
+   "stat": "owned",
+   "goal": 50,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "contracts_1",
+   "name": "First Contract",
+   "desc": "Finish a contract.",
+   "stat": "x.contracts",
+   "goal": 1,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "contracts_25",
+   "name": "25 Contracts",
+   "desc": "Finish 25 contracts.",
+   "stat": "x.contracts",
+   "goal": 25,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Career",
+   "title": false
+  },
+  {
+   "id": "contracts_100",
+   "name": "100 Contracts",
+   "desc": "Finish 100 contracts.",
+   "stat": "x.contracts",
+   "goal": 100,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Career",
+   "title": true
+  },
+  {
+   "id": "w_pistol_100",
+   "name": "100 With Pistols",
+   "desc": "Kill 100 infected with pistols.",
+   "stat": "w.pistol",
+   "goal": 100,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_pistol_1000",
+   "name": "1,000 With Pistols",
+   "desc": "Kill 1,000 infected with pistols.",
+   "stat": "w.pistol",
+   "goal": 1000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_pistol_5000",
+   "name": "5,000 With Pistols",
+   "desc": "Kill 5,000 infected with pistols.",
+   "stat": "w.pistol",
+   "goal": 5000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Weapons",
+   "title": true
+  },
+  {
+   "id": "w_smg_100",
+   "name": "100 With Submachine Guns",
+   "desc": "Kill 100 infected with submachine guns.",
+   "stat": "w.smg",
+   "goal": 100,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_smg_1000",
+   "name": "1,000 With Submachine Guns",
+   "desc": "Kill 1,000 infected with submachine guns.",
+   "stat": "w.smg",
+   "goal": 1000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_smg_5000",
+   "name": "5,000 With Submachine Guns",
+   "desc": "Kill 5,000 infected with submachine guns.",
+   "stat": "w.smg",
+   "goal": 5000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Weapons",
+   "title": true
+  },
+  {
+   "id": "w_rifle_100",
+   "name": "100 With Rifles",
+   "desc": "Kill 100 infected with rifles.",
+   "stat": "w.rifle",
+   "goal": 100,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_rifle_1000",
+   "name": "1,000 With Rifles",
+   "desc": "Kill 1,000 infected with rifles.",
+   "stat": "w.rifle",
+   "goal": 1000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_rifle_5000",
+   "name": "5,000 With Rifles",
+   "desc": "Kill 5,000 infected with rifles.",
+   "stat": "w.rifle",
+   "goal": 5000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Weapons",
+   "title": true
+  },
+  {
+   "id": "w_shotgun_100",
+   "name": "100 With Shotguns",
+   "desc": "Kill 100 infected with shotguns.",
+   "stat": "w.shotgun",
+   "goal": 100,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_shotgun_1000",
+   "name": "1,000 With Shotguns",
+   "desc": "Kill 1,000 infected with shotguns.",
+   "stat": "w.shotgun",
+   "goal": 1000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_shotgun_5000",
+   "name": "5,000 With Shotguns",
+   "desc": "Kill 5,000 infected with shotguns.",
+   "stat": "w.shotgun",
+   "goal": 5000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Weapons",
+   "title": true
+  },
+  {
+   "id": "w_sniper_100",
+   "name": "100 With Sniper Rifles",
+   "desc": "Kill 100 infected with sniper rifles.",
+   "stat": "w.sniper",
+   "goal": 100,
+   "tier": "bronze",
+   "coins": 25,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_sniper_1000",
+   "name": "1,000 With Sniper Rifles",
+   "desc": "Kill 1,000 infected with sniper rifles.",
+   "stat": "w.sniper",
+   "goal": 1000,
+   "tier": "silver",
+   "coins": 75,
+   "group": "Weapons",
+   "title": false
+  },
+  {
+   "id": "w_sniper_5000",
+   "name": "5,000 With Sniper Rifles",
+   "desc": "Kill 5,000 infected with sniper rifles.",
+   "stat": "w.sniper",
+   "goal": 5000,
+   "tier": "gold",
+   "coins": 200,
+   "group": "Weapons",
+   "title": true
+  }
+ ],
+ "daily": [
+  {
+   "id": "d_kill",
+   "text": "Kill 150 infected.",
+   "key": "kill",
+   "goal": 150,
+   "coins": 100
+  },
+  {
+   "id": "d_head",
+   "text": "Get 40 headshot kills.",
+   "key": "headshot",
+   "goal": 40,
+   "coins": 120
+  },
+  {
+   "id": "d_special",
+   "text": "Kill 10 special infected.",
+   "key": "special",
+   "goal": 10,
+   "coins": 120
+  },
+  {
+   "id": "d_revive",
+   "text": "Revive 3 teammates.",
+   "key": "revive",
+   "goal": 3,
+   "coins": 100
+  },
+  {
+   "id": "d_night",
+   "text": "Survive 3 nights in Survive the Night.",
+   "key": "night",
+   "goal": 3,
+   "coins": 150
+  },
+  {
+   "id": "d_chapter",
+   "text": "Clear a chapter in Story Missions.",
+   "key": "chapter",
+   "goal": 1,
+   "coins": 150
+  },
+  {
+   "id": "d_pk",
+   "text": "Kill 10 players in PvP.",
+   "key": "pk",
+   "goal": 10,
+   "coins": 150
+  },
+  {
+   "id": "d_round",
+   "text": "Win 3 PvP rounds.",
+   "key": "round",
+   "goal": 3,
+   "coins": 120
+  },
+  {
+   "id": "d_built",
+   "text": "Build 60 pieces.",
+   "key": "built",
+   "goal": 60,
+   "coins": 100
+  },
+  {
+   "id": "d_heal",
+   "text": "Heal teammates 5 times.",
+   "key": "heal",
+   "goal": 5,
+   "coins": 100
+  },
+  {
+   "id": "d_nade",
+   "text": "Kill 15 infected with grenades.",
+   "key": "grenade_kill",
+   "goal": 15,
+   "coins": 120
+  },
+  {
+   "id": "d_shotgun",
+   "text": "Kill 60 infected with shotguns.",
+   "key": "w.shotgun",
+   "goal": 60,
+   "coins": 120
+  },
+  {
+   "id": "d_rifle",
+   "text": "Kill 80 infected with rifles.",
+   "key": "w.rifle",
+   "goal": 80,
+   "coins": 100
+  },
+  {
+   "id": "d_smg",
+   "text": "Kill 80 infected with submachine guns.",
+   "key": "w.smg",
+   "goal": 80,
+   "coins": 120
+  },
+  {
+   "id": "d_pistol",
+   "text": "Kill 40 infected with pistols.",
+   "key": "w.pistol",
+   "goal": 40,
+   "coins": 130
+  },
+  {
+   "id": "d_sniper",
+   "text": "Kill 30 infected with sniper rifles.",
+   "key": "w.sniper",
+   "goal": 30,
+   "coins": 130
+  },
+  {
+   "id": "d_win",
+   "text": "Win a game.",
+   "key": "win",
+   "goal": 1,
+   "coins": 150
+  }
+ ],
+ "weekly": [
+  {
+   "id": "w_kill",
+   "text": "Kill 1,500 infected.",
+   "key": "kill",
+   "goal": 1500,
+   "coins": 600
+  },
+  {
+   "id": "w_head",
+   "text": "Get 300 headshot kills.",
+   "key": "headshot",
+   "goal": 300,
+   "coins": 600
+  },
+  {
+   "id": "w_special",
+   "text": "Kill 75 special infected.",
+   "key": "special",
+   "goal": 75,
+   "coins": 700
+  },
+  {
+   "id": "w_night",
+   "text": "Survive 15 nights in Survive the Night.",
+   "key": "night",
+   "goal": 15,
+   "coins": 800
+  },
+  {
+   "id": "w_chapter",
+   "text": "Clear 8 chapters in Story Missions.",
+   "key": "chapter",
+   "goal": 8,
+   "coins": 800
+  },
+  {
+   "id": "w_pk",
+   "text": "Kill 60 players in PvP.",
+   "key": "pk",
+   "goal": 60,
+   "coins": 800
+  },
+  {
+   "id": "w_revive",
+   "text": "Revive 20 teammates.",
+   "key": "revive",
+   "goal": 20,
+   "coins": 600
+  },
+  {
+   "id": "w_boss",
+   "text": "Kill 3 bosses.",
+   "key": "boss",
+   "goal": 3,
+   "coins": 900
+  },
+  {
+   "id": "w_built",
+   "text": "Build 500 pieces.",
+   "key": "built",
+   "goal": 500,
+   "coins": 500
+  },
+  {
+   "id": "w_win",
+   "text": "Win 5 games.",
+   "key": "win",
+   "goal": 5,
+   "coins": 1000
+  }
+ ],
+ "contracts_a_period": 3,
+ "rerolls_a_day": 1,
+ "road": {
+  "5": "frame.bone",
+  "8": "head.cos_cap_red",
+  "10": "banner.mart",
+  "12": "hair_color.8",
+  "15": "frame.sodium",
+  "18": "face.cos_glasses",
+  "20": "banner.school",
+  "22": "head.cos_hardhat_white",
+  "25": "frame.cyan",
+  "28": "outfit.tracksuit",
+  "30": "banner.hospital",
+  "33": "face.cos_bandana_black",
+  "35": "outfit.security",
+  "38": "head.cos_headlamp",
+  "40": "frame.blood",
+  "45": "outfit.urban_camo",
+  "50": "banner.riproom",
+  "55": "head.helmet_tactical",
+  "60": "outfit.black_tactical",
+  "65": "face.cos_balaclava",
+  "70": "head.helmet_riot",
+  "75": "frame.gold",
+  "80": "outfit.tactical_blood",
+  "85": "outfit.raincoat_blood",
+  "90": "outfit.doctor_blood",
+  "100": "outfit.barong_blood"
+ },
+ "boards": [
+  {
+   "id": "kills",
+   "name": "Infected kills",
+   "stat": "kills"
+  },
+  {
+   "id": "headshots",
+   "name": "Headshots",
+   "stat": "headshots"
+  },
+  {
+   "id": "pk",
+   "name": "Player kills",
+   "stat": "pk"
+  },
+  {
+   "id": "nights",
+   "name": "Best night",
+   "stat": "best.nights"
+  },
+  {
+   "id": "wins",
+   "name": "Wins",
+   "stat": "wins"
+  },
+  {
+   "id": "level",
+   "name": "Level",
+   "stat": "level"
+  }
+ ]
+}

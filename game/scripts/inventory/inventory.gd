@@ -200,10 +200,33 @@ func detach(weapon_id: String, mount: String, at := -1) -> bool:
 	_touch()
 	return true
 
+# ---------------------------------------------------------------- 0.88: a match's own bag (Survive the Night PvP)
+
+## Nothing brought in, nothing taken out: the bag, what is worn and what is fitted start empty and are not saved; the
+## ones on this computer come back when the match is left (the file is never touched meanwhile).
+var in_match := false
+func begin_match() -> void:
+	if _dirty and not in_match: save()
+	in_match = true
+	_dirty = false
+	for i in bag.size(): bag[i] = null
+	worn.clear()
+	attached.clear()
+	var g = _gun()
+	if g != null and g.has_method("refit"): g.refit()
+	changed.emit()
+
+func end_match() -> void:
+	if not in_match: return
+	in_match = false
+	_dirty = false
+	_load()
+
 # ---------------------------------------------------------------- saved on this computer
 
 func save() -> void:
 	_dirty = false
+	if in_match: return
 	var data := {"v": VERSION, "next": _next_u, "bag": bag, "worn": worn, "attached": attached}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null: return

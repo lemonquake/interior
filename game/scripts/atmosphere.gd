@@ -39,7 +39,11 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_main.story) and _main.story.lights_out:
 		target = .45 if InteriorStory.is_home(_player.global_position) else 1.0
 	_unease = lerpf(_unease, target, 1.0 - exp(-delta * .7))
-	_material.set_shader_parameter("strength", lerpf(.07, .16, _unease))
+	# (0.93: in a scope the tube is the dark round the picture: none of this over it.)
+	var scope := 0.0
+	var gun: Variant = _main.story.gun if _main.get("story") != null and is_instance_valid(_main.story) else null
+	if gun != null and is_instance_valid(gun): scope = clampf(float(gun.get("scoped")), 0.0, 1.0)
+	_material.set_shader_parameter("strength", lerpf(.07, .16, _unease) * (1.0 - scope))
 	_material.set_shader_parameter("elapsed", _elapsed)
 
 func _exit_tree() -> void:

@@ -15,6 +15,17 @@ sleep.15-235-246-87.sslip.io {
 		reverse_proxy 127.0.0.1:8480
 	}
 
+	# 0.89: accounts (sign-in, profiles, store, friends, parties, rooms): server/accounts/sleep_accounts.py.
+	handle /api/v1/* {
+		@pictures path /api/v1/picture/*
+		header @pictures Cache-Control "public, max-age=604800"
+		reverse_proxy 127.0.0.1:8481 {
+			transport http {
+				read_timeout 40s
+			}
+		}
+	}
+
 	# Signed releases and the content-addressed chunk store the launcher downloads from.
 	handle /updates/* {
 		root * /srv/sleep

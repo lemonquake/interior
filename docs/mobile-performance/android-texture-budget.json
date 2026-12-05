@@ -1,22 +1,16 @@
 {
-	"customized": 3,
+	"customized": 2,
 	"textures": [
 		{
-			"android_size": "(512.0, 512.0)",
-			"bytes": 174776,
-			"path": "res://assets/models/guns/gausser_db_Image_0.jpg",
+			"android_size": "(1024.0, 1024.0)",
+			"bytes": 699064,
+			"path": "res://assets/characters/flyer/flyer_wings_flyer_wing_col.jpg",
 			"source_size": "(1024.0, 1024.0)"
 		},
 		{
-			"android_size": "(512.0, 512.0)",
-			"bytes": 174776,
-			"path": "res://assets/models/guns/gausser_db_Image_1.png",
-			"source_size": "(1024.0, 1024.0)"
-		},
-		{
-			"android_size": "(512.0, 512.0)",
-			"bytes": 174776,
-			"path": "res://assets/models/guns/gausser_db_Image_2.png",
+			"android_size": "(1024.0, 1024.0)",
+			"bytes": 699064,
+			"path": "res://assets/characters/flyer/flyer_wings_flyer_wing_nrm.jpg",
 			"source_size": "(1024.0, 1024.0)"
 		}
 	]

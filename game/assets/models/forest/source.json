@@ -1,0 +1,62 @@
+{
+ "downloaded": "2026-12-01",
+ "sources": {
+  "isometric": {
+   "page": "https://opengameart.org/content/free-isometric-plants-pack",
+   "author": "rubberduck (models and textures by Yughues / Nobiax)",
+   "license": "CC0 1.0",
+   "file": "isometric-plant-pack.zip",
+   "bytes": 24527397,
+   "sha256": "f3650ab8eb6f149714c72f671e9485e3431f360686a180d40271a833c1604b8f"
+  },
+  "palm_v2": {
+   "page": "https://opengameart.org/content/palm-tree-v2",
+   "author": "Yughues (Nobiax)",
+   "license": "CC0 1.0",
+   "file": "palm_tree_v2.7z",
+   "bytes": 3020242,
+   "sha256": "9c0b77935498cf51a9166cee91807fea71bdae1a9ad4b79f3ffa740b8c7cac69"
+  },
+  "atze_tree": {
+   "page": "https://opengameart.org/content/tree-5",
+   "author": "atze (texture from Yughues)",
+   "license": "CC0 1.0",
+   "file": "tree_01.7z",
+   "bytes": 4424330,
+   "sha256": "1e5340e84742b805d51686a288f411b599184d29306630f6e6d076065ab07ca1"
+  },
+  "plants": {
+   "page": "https://opengameart.org/content/free-3d-plants-models",
+   "author": "Yughues (Nobiax)",
+   "license": "CC0 1.0",
+   "used": false,
+   "file": "plants_meshes.7z",
+   "bytes": 364738,
+   "sha256": "fec1c9b60399b2245875c296a5a1934c288f8d750f1bd2f49ab3a16f303ab458"
+  },
+  "vegetation": {
+   "page": "https://opengameart.org/content/free-vegetation-asset-pack",
+   "author": "rubberduck",
+   "license": "CC0 1.0",
+   "used": false,
+   "file": "free_vegetation_pack.zip",
+   "bytes": 5090134,
+   "sha256": "eda8b21ea4723589ece0667be9a1a72fe7d7a0d22c7cd9ac33748c7346e8d29c"
+  },
+  "branches": {
+   "page": "https://opengameart.org/content/branches-textures-pack-04",
+   "author": "Yughues (Nobiax)",
+   "license": "CC0 1.0",
+   "used": false,
+   "file": "pack_36-40.7z",
+   "bytes": 9103244,
+   "sha256": "373623bb7540c2d9a5e47c966c1c0b9ed8078759c8f89c0d99aca7d90ebaf126"
+  }
+ },
+ "models_from": {
+  "canopy_tree_*, palm_plant_*, bamboo_*, monstera_*, shrub_tall_*, shrub_low_*, bush_*, weed_*, grass_*, fern_curl_*": "isometric",
+  "coconut_palm": "palm_v2",
+  "leafy_tree_*": "atze_tree"
+ },
+ "changes": "Converted in Blender 5.2 (work: export_forest.py): the pack's objects joined, made real size (the isometric pack is in cm: x0.01), stood upright (that pack stands along world +Y: turned +90 deg about X), origin at the base centre, one double-sided alpha-cut material each, textures resized to 1024 at most and shared in textures/."
+}

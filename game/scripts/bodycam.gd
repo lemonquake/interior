@@ -30,6 +30,27 @@ var _smear := Vector2.ZERO
 var _tier := 2
 ## 0.26 low-light gain (see the shader): follows where the camera is, drops while the torch or a shot lights things.
 var _night := 0.0
+## 0.93: a mode with a sun of its own (Survive the Night, PvP) says how dark it is (0 broad day .. 1 night) every frame
+## (`scene_light`); until 0.93 the gain was on all day out there, and a scope's picture by day went white.
+var _scene_dark := -1.0
+var _scene_frame := -10
+## 0.93: how far the eye is in a scope (0..1): the lens's own colour (fringe, rim, grain, the grey of a cheap sensor)
+## gives way to the glass's.
+var _scope := 0.0
+## 0.93: the strengths, a little less than 0.26's (the owner: "tone down the filters ... just a bit").
+const VIGNETTE := .34
+const FRINGE := .009
+const DESATURATE := .11
+const GRAIN := .042
+
+## How dark it is where the camera is (0..1): the mode's own word for it when it gives one, else the lens's gain.
+func darkness() -> float:
+	if Engine.get_process_frames() - _scene_frame <= 2 and _scene_dark >= 0.0: return _scene_dark
+	return clampf(_night, 0.0, 1.0)
+
+func scene_light(dark: float) -> void:
+	_scene_dark = clampf(dark, 0.0, 1.0)
+	_scene_frame = Engine.get_process_frames()
 
 func setup(scene: Node, character: InteriorPlayer) -> void:
 	main = scene
@@ -39,6 +60,9 @@ func setup(scene: Node, character: InteriorPlayer) -> void:
 	material = ShaderMaterial.new()
 	material.shader = LENS
 	material.set_shader_parameter("distortion", DISTORTION)
+	material.set_shader_parameter("vignette", VIGNETTE)
+	material.set_shader_parameter("fringe", FRINGE)
+	material.set_shader_parameter("desaturate", DESATURATE)
 	_copy = BackBufferCopy.new()
 	_copy.name = "LensCopy"
 	_copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
@@ -70,7 +94,7 @@ func set_enabled(on: bool) -> void:
 func set_quality(tier: int) -> void:
 	_tier = tier
 	material.set_shader_parameter("detail", 1.0 if tier >= 1 else 0.0)
-	material.set_shader_parameter("grain", .05 if tier >= 1 else .035)
+	material.set_shader_parameter("grain", GRAIN if tier >= 1 else .03)
 
 ## A shot: the flash lights the frame warm for a frame or two (0.27: the reference's flash is one frame of its
 ## thirty a second, not a white-out), then the automatic gain sits a little darker and comes back.
@@ -107,7 +131,7 @@ func _process(delta: float) -> void:
 			raw = Vector2.ZERO
 		smear = raw.limit_length(.03)
 	_smear = _smear.lerp(smear, .6)
-	material.set_shader_parameter("smear", _smear if not get_tree().paused else Vector2.ZERO)
+	material.set_shader_parameter("smear", _smear * (1.0 - _scope) if not get_tree().paused else Vector2.ZERO)
 	material.set_shader_parameter("aspect", aspect)
 	material.set_shader_parameter("elapsed", _elapsed)
 	material.set_shader_parameter("flash", _flash)
@@ -124,8 +148,17 @@ func _process(delta: float) -> void:
 			var torch: Variant = story.get("flashlight")
 			if torch != null and is_instance_valid(torch) and torch.get("on") == true:
 				night *= .55
+	if Engine.get_process_frames() - _scene_frame <= 2 and _scene_dark >= 0.0:
+		# (Out under the mode's own sky: as dark as it is, the torch still taking some of it.)
+		night = minf(night, _scene_dark)
 	_night = lerpf(_night, night * clampf(_gain, 0.0, 1.0), 1.0 - exp(-(1.4 if night > _night else 5.0) * delta))
-	material.set_shader_parameter("night_gain", _night)
+	var scope := 0.0
+	var tale: Variant = main.get("story")
+	if tale != null and is_instance_valid(tale) and tale.get("gun") != null and is_instance_valid(tale.gun):
+		scope = clampf(float(tale.gun.get("scoped")), 0.0, 1.0)
+	_scope = scope
+	material.set_shader_parameter("night_gain", _night * (1.0 - .5 * scope))
+	material.set_shader_parameter("scope", scope)
 
 func _exit_tree() -> void:
 	if is_instance_valid(rect):

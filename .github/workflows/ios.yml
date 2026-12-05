@@ -1,0 +1,84 @@
+# Sleep for iPhone, built on GitHub's Mac (docs/v101/iphone.md).
+# Run it from the Actions tab (Build iPhone app > Run workflow). It imports the project with Godot 4.7.2, exports the
+# iOS preset (an Xcode project), builds it unsigned with Xcode and attaches Sleep-<version>.ipa to the release
+# ios-<version>. Install it with Sideloadly (Windows) and your Apple ID, which signs it for your own iPhone.
+name: Build iPhone app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_BUILDS: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Version
+        id: v
+        run: |
+          v=$(sed -n 's/^config\/version="\(.*\)"/\1/p' game/project.godot)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Sleep $v"; df -h . | tail -1
+
+      - name: Godot and its iOS template
+        run: |
+          curl -sSfL -o godot.zip "$GODOT_BUILDS/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          unzip -q godot.zip && rm godot.zip
+          curl -sSfL -o templates.tpz "$GODOT_BUILDS/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q templates.tpz templates/ios.zip templates/version.txt && rm templates.tpz
+          dest="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && mv templates/* "$dest/"
+          echo "GODOT=$PWD/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Import the project
+        run: |
+          "$GODOT" --headless --path game --editor --import --quit > import.log 2>&1 || true
+          tail -5 import.log; du -sh game/.godot; df -h . | tail -1
+
+      - name: Export the Xcode project
+        run: |
+          mkdir -p builds/ios
+          "$GODOT" --headless --path game --export-release "iOS" "$PWD/builds/ios/Interior.xcodeproj" > export.log 2>&1 || true
+          tail -5 export.log
+          test -f builds/ios/Interior.pck && ls -la builds/ios
+          rm -rf game/.godot
+
+      - name: Build with Xcode (unsigned)
+        run: |
+          cd builds/ios
+          xcodebuild -project Interior.xcodeproj -scheme Interior -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -archivePath "$PWD/Interior.xcarchive" archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            -quiet
+          ls Interior.xcarchive/Products/Applications
+
+      - name: Package the .ipa
+        id: ipa
+        run: |
+          cd builds/ios
+          rm -rf Payload && mkdir Payload
+          cp -R Interior.xcarchive/Products/Applications/*.app Payload/
+          ipa="Sleep-${{ steps.v.outputs.version }}.ipa"
+          zip -qry -1 "$ipa" Payload
+          size=$(stat -f %z "$ipa"); echo "$ipa: $size bytes"
+          test "$size" -lt 2147483648
+          echo "path=builds/ios/$ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ios-${{ steps.v.outputs.version }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+            --title "Sleep ${{ steps.v.outputs.version }} for iPhone" --notes "Unsigned. Install with Sideloadly and your Apple ID."
+          gh release upload "$tag" "${{ steps.ipa.outputs.path }}" --clobber

@@ -1,12 +1,14 @@
 @tool
 extends EditorExportPlugin
-## Android-only export copies. The desktop imports and original images are untouched.
+## Phone-only export copies (Android and, since 1.01, iOS: without them the iPhone build carried the PC textures, many
+## uncompressed, and iOS killed the game for memory when Survive the Night loaded). The desktop imports and original
+## images are untouched.
 var converted: Array[Dictionary] = []
 var _cache: Dictionary = {}
 
 func _get_name() -> String: return "Android texture budget"
 func _begin_customize_resources(_platform: EditorExportPlatform, features: PackedStringArray) -> bool:
-	return "android" in features
+	return "android" in features or "ios" in features
 func _get_customization_configuration_hash() -> int:
 	return hash("interior-android-texture-budget-v3-characters-coop-school-nichols-raw-to-etc2")
 

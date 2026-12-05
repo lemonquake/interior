@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dh2hpaxja5k5f"
-path="res://.godot/imported/z_estudyante_z_estudyante.jpg-417e03f13f4280ab5e31e212e71993a2.ctex"
+path.s3tc="res://.godot/imported/z_estudyante_z_estudyante.jpg-417e03f13f4280ab5e31e212e71993a2.s3tc.ctex"
+path.etc2="res://.godot/imported/z_estudyante_z_estudyante.jpg-417e03f13f4280ab5e31e212e71993a2.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "590f13f37395151ede8a7baa1a7d12d4"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/zombies/z_estudyante_z_estudyante.jpg"
-dest_files=["res://.godot/imported/z_estudyante_z_estudyante.jpg-417e03f13f4280ab5e31e212e71993a2.ctex"]
+dest_files=["res://.godot/imported/z_estudyante_z_estudyante.jpg-417e03f13f4280ab5e31e212e71993a2.s3tc.ctex", "res://.godot/imported/z_estudyante_z_estudyante.jpg-417e03f13f4280ab5e31e212e71993a2.etc2.ctex"]
 
 [params]
 

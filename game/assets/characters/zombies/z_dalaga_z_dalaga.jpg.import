@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cx3jin1tvaeik"
-path="res://.godot/imported/z_dalaga_z_dalaga.jpg-c4162f6780130e4a59b8b3cf573bb9b1.ctex"
+path.s3tc="res://.godot/imported/z_dalaga_z_dalaga.jpg-c4162f6780130e4a59b8b3cf573bb9b1.s3tc.ctex"
+path.etc2="res://.godot/imported/z_dalaga_z_dalaga.jpg-c4162f6780130e4a59b8b3cf573bb9b1.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "8d938a73e9872381c50946b76878695f"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/zombies/z_dalaga_z_dalaga.jpg"
-dest_files=["res://.godot/imported/z_dalaga_z_dalaga.jpg-c4162f6780130e4a59b8b3cf573bb9b1.ctex"]
+dest_files=["res://.godot/imported/z_dalaga_z_dalaga.jpg-c4162f6780130e4a59b8b3cf573bb9b1.s3tc.ctex", "res://.godot/imported/z_dalaga_z_dalaga.jpg-c4162f6780130e4a59b8b3cf573bb9b1.etc2.ctex"]
 
 [params]
 

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cxp04i4lmo7af"
-path="res://.godot/imported/z_obrero_z_obrero.jpg-0d1704be14f5ac73721c7b21b90f7e0d.ctex"
+path.s3tc="res://.godot/imported/z_obrero_z_obrero.jpg-0d1704be14f5ac73721c7b21b90f7e0d.s3tc.ctex"
+path.etc2="res://.godot/imported/z_obrero_z_obrero.jpg-0d1704be14f5ac73721c7b21b90f7e0d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "fa51005aa30aba195e1b5f9a6dc9523e"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/zombies/z_obrero_z_obrero.jpg"
-dest_files=["res://.godot/imported/z_obrero_z_obrero.jpg-0d1704be14f5ac73721c7b21b90f7e0d.ctex"]
+dest_files=["res://.godot/imported/z_obrero_z_obrero.jpg-0d1704be14f5ac73721c7b21b90f7e0d.s3tc.ctex", "res://.godot/imported/z_obrero_z_obrero.jpg-0d1704be14f5ac73721c7b21b90f7e0d.etc2.ctex"]
 
 [params]
 

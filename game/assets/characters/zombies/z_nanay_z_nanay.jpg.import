@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://depq7i53jijj6"
-path="res://.godot/imported/z_nanay_z_nanay.jpg-2b250e010d619f2a5ca85d3c7a05bf04.ctex"
+path.s3tc="res://.godot/imported/z_nanay_z_nanay.jpg-2b250e010d619f2a5ca85d3c7a05bf04.s3tc.ctex"
+path.etc2="res://.godot/imported/z_nanay_z_nanay.jpg-2b250e010d619f2a5ca85d3c7a05bf04.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "53688ef0bb5bba980f0e5508fc7c6357"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/zombies/z_nanay_z_nanay.jpg"
-dest_files=["res://.godot/imported/z_nanay_z_nanay.jpg-2b250e010d619f2a5ca85d3c7a05bf04.ctex"]
+dest_files=["res://.godot/imported/z_nanay_z_nanay.jpg-2b250e010d619f2a5ca85d3c7a05bf04.s3tc.ctex", "res://.godot/imported/z_nanay_z_nanay.jpg-2b250e010d619f2a5ca85d3c7a05bf04.etc2.ctex"]
 
 [params]
 

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://gqdopfakb645"
-path="res://.godot/imported/z_tanod_z_tanod.jpg-fd5d3e1bc1de818cbfb7fd53363c752b.ctex"
+path.s3tc="res://.godot/imported/z_tanod_z_tanod.jpg-fd5d3e1bc1de818cbfb7fd53363c752b.s3tc.ctex"
+path.etc2="res://.godot/imported/z_tanod_z_tanod.jpg-fd5d3e1bc1de818cbfb7fd53363c752b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "138ce48cb57c625a94a081449c2e3cef"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/zombies/z_tanod_z_tanod.jpg"
-dest_files=["res://.godot/imported/z_tanod_z_tanod.jpg-fd5d3e1bc1de818cbfb7fd53363c752b.ctex"]
+dest_files=["res://.godot/imported/z_tanod_z_tanod.jpg-fd5d3e1bc1de818cbfb7fd53363c752b.s3tc.ctex", "res://.godot/imported/z_tanod_z_tanod.jpg-fd5d3e1bc1de818cbfb7fd53363c752b.etc2.ctex"]
 
 [params]
 

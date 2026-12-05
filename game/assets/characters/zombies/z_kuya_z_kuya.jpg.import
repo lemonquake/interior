@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dujj0nahex5fv"
-path="res://.godot/imported/z_kuya_z_kuya.jpg-aba16ba15370350fa78bf1d6b8336af3.ctex"
+path.s3tc="res://.godot/imported/z_kuya_z_kuya.jpg-aba16ba15370350fa78bf1d6b8336af3.s3tc.ctex"
+path.etc2="res://.godot/imported/z_kuya_z_kuya.jpg-aba16ba15370350fa78bf1d6b8336af3.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9990a2834b11817c5c8136df0b8cc3b6"
@@ -14,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/zombies/z_kuya_z_kuya.jpg"
-dest_files=["res://.godot/imported/z_kuya_z_kuya.jpg-aba16ba15370350fa78bf1d6b8336af3.ctex"]
+dest_files=["res://.godot/imported/z_kuya_z_kuya.jpg-aba16ba15370350fa78bf1d6b8336af3.s3tc.ctex", "res://.godot/imported/z_kuya_z_kuya.jpg-aba16ba15370350fa78bf1d6b8336af3.etc2.ctex"]
 
 [params]
 
